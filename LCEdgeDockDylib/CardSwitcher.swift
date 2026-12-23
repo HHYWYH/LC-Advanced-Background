@@ -224,7 +224,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         guard let root = rootViewController?.view,
               let debug = root.viewWithTag(400) as? UILabel
         else { return }
-        var lines = ["诊断 build24 · 运行 \(entries.count)"]
+        var lines = ["诊断 build25 · 运行 \(entries.count)"]
         for entry in entries {
             let thumb = ThumbnailStore.image(uuid: entry.uuid)
             let snapshots = ThumbnailStore
@@ -405,20 +405,9 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                 // expects the view in its hierarchy). Alpha 0
                 // keeps cleanup intact; the curl then animates
                 // an invisible view.
-                if let parent = view.superview {
-                    let bin = UIView(frame: parent.bounds)
-                    bin.isHidden = true
-                    parent.addSubview(bin)
-                    bin.addSubview(view)
-                    DispatchQueue.main.asyncAfter(
-                        deadline: .now() + 5) {
-                        if view.superview !== bin {
-                            bin.removeFromSuperview()
-                        }
-                    }
-                }
                 _ = controller.perform(closeSelector)
                 ThumbnailStore.delete(uuid: entry.uuid)
+                SwitcherCardView.snapshots[entry.uuid] = nil
                 return
             }
         }
@@ -505,6 +494,8 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
     private let iconView = UIImageView()
     private let nameLabel = UILabel()
     private let closeButton = UIButton(type: .system)
+    static var snapshots: [String: UIView] = [:]
+    private var snapshot: UIView?
     private let gradientLayer = CAGradientLayer()
 
     init(entry: RunningAppEntry) {
@@ -567,6 +558,22 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
             for: .touchUpInside)
         innerView.addSubview(closeButton)
 
+        // Host preview fallback: snapshotView may carry the
+        // remote scene; minimized windows reuse the last frame.
+        if faceImageView.isHidden {
+            if let v = entry.view, !v.isHidden,
+               let s = v.snapshotView(afterScreenUpdates: false) {
+                Self.snapshots[entry.uuid] = s
+            }
+            if let s = Self.snapshots[entry.uuid] {
+                snapshot = s
+                s.isUserInteractionEnabled = false
+                innerView.insertSubview(s, belowSubview: closeButton)
+                iconView.isHidden = true
+                nameLabel.isHidden = true
+            }
+        }
+
         addGestureRecognizer(UITapGestureRecognizer(
             target: self, action: #selector(cardTapped)))
         let pan = UIPanGestureRecognizer(
@@ -583,6 +590,7 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
         innerView.frame = bounds
         gradientLayer.frame = bounds
         faceImageView.frame = bounds
+        snapshot?.frame = innerView.bounds
         let iconSize: CGFloat = 96
         iconView.frame = CGRect(
             x: (bounds.width - iconSize) / 2,

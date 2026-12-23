@@ -118,6 +118,8 @@ final class EdgeDockAutoCollapse: NSObject {
         self.manager = manager
         Self.collapse(manager)
         Self.installHooks(on: type(of: manager))
+        CloseHook.install()
+        Self.mirrorToGroup()
         FloatingOrb.shared.start(manager: manager)
     }
 
@@ -135,6 +137,30 @@ final class EdgeDockAutoCollapse: NSObject {
             return home == lcHome
         }
         return true
+    }
+
+    /// Shared apps load tweaks from the App Group Tweaks folder,
+    /// private ones from Documents/Tweaks. Mirror ourselves into
+    /// the group folder so shared guests load us too. Removing
+    /// the plugin must delete this copy as well (see README).
+    private static func mirrorToGroup() {
+        var info = Dl_info()
+        let fm = FileManager.default
+        guard let group = ThumbnailStore.appGroupPath(),
+              dladdr(#dsohandle, &info) != 0,
+              let p = info.dli_fname else { return }
+        let src = String(cString: p)
+        let dir = group.appendingPathComponent(
+            "LiveContainer/Tweaks", isDirectory: true)
+        let dst = dir.appendingPathComponent(
+            "LCAdvancedBackground.dylib").path
+        guard src != dst,
+              !fm.contentsEqual(atPath: src, andPath: dst)
+        else { return }
+        try? fm.createDirectory(at: dir,
+                                withIntermediateDirectories: true)
+        try? fm.removeItem(atPath: dst)
+        try? fm.copyItem(atPath: src, toPath: dst)
     }
 
     private static func dockManager() -> NSObject? {
@@ -254,5 +280,30 @@ final class EdgeDockHook: NSObject {
             AnyObject, Selector, NSString, NSString, UIView?) -> Void
         let imp = unsafeBitCast(method_getImplementation(method), to: IMP.self)
         imp(manager, selector, appName as NSString, appUUID as NSString, view)
+    }
+}
+
+/// The exit CurlUp lives in appSceneVCAppDidExit: (ObjC), so it
+/// can be hooked: run the original without animation, official
+/// cleanup unchanged.
+enum CloseHook {
+    static func install() {
+        let sel = NSSelectorFromString("appSceneVCAppDidExit:")
+        guard let cls = NSClassFromString(
+                "DecoratedAppSceneViewController"),
+              let m = class_getInstanceMethod(cls, sel)
+        else { return }
+        typealias Fn = @convention(c) (AnyObject, Selector,
+                                       AnyObject?) -> Void
+        let original = unsafeBitCast(
+            method_getImplementation(m), to: Fn.self)
+        let block: @convention(block) (AnyObject, AnyObject?)
+            -> Void = { me, vc in
+            UIView.performWithoutAnimation {
+                original(me, sel, vc)
+            }
+        }
+        method_setImplementation(
+            m, imp_implementationWithBlock(block))
     }
 }

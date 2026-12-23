@@ -21,7 +21,7 @@
 
 ## 救回
 
-LC 打不开或 Dock 异常时：用「文件」App 进入 LiveContainer 的 `Documents/Tweaks`，把 `LCAdvancedBackground.dylib` 改名为 `LCAdvancedBackground.dylib.disabled` 或删除，再打开 LC。
+LC 打不开或 Dock 异常时：用「文件」App 进入 LiveContainer 的 `Documents/Tweaks`，把 `LCAdvancedBackground.dylib` 改名为 `LCAdvancedBackground.dylib.disabled` 或删除，再打开 LC。注意：插件会在 App Group 的 `LiveContainer/Tweaks` 里放一份副本供共享应用加载，停用/救回时这份副本也要一并删除，否则共享应用仍会加载它。另请确认应用设置里没有关闭 TweakLoader（`dontInjectTweakLoader`/`dontLoadTweakLoader`），否则 guest 不会加载插件、卡片无缩略图。
 
 ## 说明
 

@@ -83,6 +83,10 @@ enum ThumbnailStore {
 
     static func image(uuid: String) -> UIImage? {
         var candidates = directories()
+        candidates += guestContainerRoots(uuid: uuid).map {
+            $0.appendingPathComponent("Documents",
+                                      isDirectory: true)
+        }
         if let group = appGroupPath() {
             candidates.append(group.appendingPathComponent(
                 "LiveContainer/Data/Application/\(uuid.uppercased())"
@@ -174,6 +178,10 @@ enum ThumbnailStore {
 
     static func status(uuid: String) -> String? {
         var candidates = directories()
+        candidates += guestContainerRoots(uuid: uuid).map {
+            $0.appendingPathComponent("Documents",
+                                      isDirectory: true)
+        }
         if let group = appGroupPath() {
             candidates.append(group.appendingPathComponent(
                 "LiveContainer/Data/Application/\(uuid.uppercased())"
@@ -211,7 +219,12 @@ enum ThumbnailStore {
     }
 
     static func delete(uuid: String) {
-        for directory in directories() {
+        var dirs = directories()
+        dirs += guestContainerRoots(uuid: uuid).map {
+            $0.appendingPathComponent("Documents",
+                                      isDirectory: true)
+        }
+        for directory in dirs {
             try? FileManager.default.removeItem(at: directory
                 .appendingPathComponent(
                     "\(uuid.uppercased()).jpg"))
