@@ -1,7 +1,7 @@
 import ObjectiveC
 import UIKit
 
-// LCEdgeDock — auto-collapse the official multitask dock, and
+// LC高级后台 (LCEdgeDock) — auto-collapse the official multitask dock, and
 // replace its expanded state with a card-style app switcher.
 //
 // Scope (2026-12-23): when a multitask app opens, LiveContainer's
@@ -27,7 +27,13 @@ import UIKit
 @_cdecl("LCEdgeDockStart")
 public func lcEdgeDockStart() {
     DispatchQueue.main.async {
-        EdgeDockAutoCollapse.shared.start()
+        if ProcessInfo.processInfo.environment["LP_HOME_PATH"] != nil {
+            // Multitask guest: snapshot our own window for the
+            // host-side card switcher, nothing else.
+            ThumbnailCapture.shared.start()
+        } else {
+            EdgeDockAutoCollapse.shared.start()
+        }
     }
 }
 
@@ -73,7 +79,6 @@ final class EdgeDockAutoCollapse: NSObject {
 
     private var started = false
     private var manager: NSObject?
-    private var suppressCollapseObservation = false
 
     private override init() { super.init() }
 
@@ -84,35 +89,9 @@ final class EdgeDockAutoCollapse: NSObject {
         self.manager = manager
         Self.collapse(manager)
         Self.installHooks(on: type(of: manager))
-        // The blue button's tap handler is SwiftUI code calling
-        // toggleDockCollapse() through Swift vtable dispatch, which
-        // bypasses the ObjC swizzle above. KVO on the @objc
-        // isCollapsed property catches the expansion regardless of
-        // how it was triggered.
-        manager.addObserver(self, forKeyPath: "isCollapsed",
-                            options: [.new], context: nil)
-        DockTapOverlay.shared.start(manager: manager)
+        FloatingOrb.shared.start(manager: manager)
     }
 
-    override func observeValue(forKeyPath keyPath: String?,
-                               of object: Any?,
-                               change: [NSKeyValueChangeKey: Any]?,
-                               context: UnsafeMutableRawPointer?) {
-        guard keyPath == "isCollapsed",
-              let manager = object as? NSObject,
-              !suppressCollapseObservation,
-              (change?[.newKey] as? Bool) == false,
-              !RunningApps.shared.liveEntries().isEmpty else { return }
-        // User asked to expand: keep the dock collapsed and show
-        // the card switcher instead. Setting it back synchronously
-        // means the dock never actually expands.
-        suppressCollapseObservation = true
-        manager.setValue(true, forKey: "isCollapsed")
-        suppressCollapseObservation = false
-        Self.notify(manager)
-        DispatchQueue.main.async {
-            CardSwitcher.shared.show(manager: manager)
-        }
     }
 
     /// Host process only: classic guests share the host bundle ID

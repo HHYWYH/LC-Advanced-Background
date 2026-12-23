@@ -18,6 +18,7 @@ required = [
     "LCEdgeDockDylib/Bootstrap.m",
     "LCEdgeDockDylib/EdgeDock.swift",
     "LCEdgeDockDylib/CardSwitcher.swift",
+    "LCEdgeDockDylib/Thumbnails.swift",
     ".github/workflows/build-dylib.yml",
 ]
 for rel in required:
