@@ -482,10 +482,13 @@ enum Glass {
     /// Transparent liquid-glass strip, same system material as
     /// the bottom buttons.
     static func makeStrip() -> UIVisualEffectView {
-        makeGlassView()
+        // Capsule corners on a tall thin strip distort it;
+        // a small fixed radius keeps the strip shape.
+        makeGlassView(capsule: false)
     }
 
-    private static func makeGlassView() -> UIVisualEffectView {
+    private static func makeGlassView(capsule: Bool = true)
+        -> UIVisualEffectView {
         // Real Liquid Glass on iOS 26+, resolved at runtime so the
         // build SDK does not need to know the class; blur fallback.
         // A glass view's shape comes from UIView.cornerConfiguration,
@@ -497,7 +500,12 @@ enum Glass {
         // the system material draws its own rim and shadow.
         if let effect = glassEffect() {
             let view = UIVisualEffectView(effect: effect)
-            applyCapsuleCorners(to: view)
+            if capsule {
+                applyCapsuleCorners(to: view)
+            } else {
+                view.layer.cornerRadius = 6
+                view.layer.masksToBounds = true
+            }
             return view
         }
         let view = UIVisualEffectView(

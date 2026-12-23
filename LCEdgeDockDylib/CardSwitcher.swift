@@ -193,6 +193,9 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             }
             if !ThumbnailCapture.isUniformImage(image) {
                 ThumbnailStore.save(image, uuid: entry.uuid)
+            } else if let layerImage = Self.layerContentsImage(
+                in: view) {
+                ThumbnailStore.save(layerImage, uuid: entry.uuid)
             }
         }
         cards = entries.map { entry in
@@ -227,11 +230,42 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                       height: min(bounds.height * 0.60, width * 1.95))
     }
 
+    /// The guest scene is composited from a remote layer; its
+    /// contents may be an IOSurface/CGImage we can lift directly
+    /// even when drawHierarchy comes back blank.
+    private static func layerContentsImage(
+        in view: UIView) -> UIImage? {
+        var best: UIImage?
+        var bestArea: CGFloat = 0
+        func walk(_ layer: CALayer) {
+            if let contents = layer.contents {
+                let image: UIImage?
+                if CFGetTypeID(contents as CFTypeRef)
+                    == CGImage.typeID {
+                    image = UIImage(cgImage: contents as! CGImage)
+                } else {
+                    image = nil
+                }
+                if let image,
+                   !ThumbnailCapture.isUniformImage(image) {
+                    let area = image.size.width * image.size.height
+                    if area > bestArea {
+                        bestArea = area
+                        best = image
+                    }
+                }
+            }
+            layer.sublayers?.forEach(walk)
+        }
+        walk(view.layer)
+        return best
+    }
+
     private func updateDiagnostics() {
         guard let root = rootViewController?.view,
               let debug = root.viewWithTag(400) as? UILabel
         else { return }
-        var lines = ["诊断 build18 · 运行 \(entries.count)"]
+        var lines = ["诊断 build19 · 运行 \(entries.count)"]
         for entry in entries {
             let thumb = ThumbnailStore.image(uuid: entry.uuid)
             let snapshots = ThumbnailStore
@@ -405,14 +439,18 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                 // decorated window view. Detach that view (and
                 // the scene view) first so there is nothing on
                 // screen to curl, and disable implicit actions.
+                // Never detach the decorated view: build 17/18
+                // did, and cleaned apps could not relaunch until
+                // LiveContainer restarted (official cleanup
+                // expects the view in its hierarchy). Alpha 0
+                // keeps cleanup intact; the curl then animates
+                // an invisible view.
                 CATransaction.begin()
                 CATransaction.setDisableActions(true)
                 if let vc = controller as? UIViewController {
                     vc.view.alpha = 0
-                    vc.view.removeFromSuperview()
                 }
                 view.alpha = 0
-                view.removeFromSuperview()
                 CATransaction.commit()
                 _ = controller.perform(closeSelector)
                 return
