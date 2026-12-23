@@ -174,9 +174,6 @@ final class EdgeDockAutoCollapse: NSObject {
         swizzle(managerClass,
                 original: "removeRunningApp:",
                 hook: "ed_removeRunningApp:")
-        swizzle(managerClass,
-                original: "toggleDockCollapse",
-                hook: "ed_toggleDockCollapse")
     }
 
     private static func swizzle(_ managerClass: AnyClass,
@@ -237,25 +234,6 @@ final class EdgeDockHook: NSObject {
         typealias IMP = @convention(c) (AnyObject, Selector, NSString) -> Void
         let imp = unsafeBitCast(method_getImplementation(method), to: IMP.self)
         imp(manager, selector, appUUID as NSString)
-    }
-
-    @objc func ed_toggleDockCollapse() {
-        let manager = self as NSObject
-        let isCollapsed = manager.value(forKey: "isCollapsed") as? Bool ?? false
-        if isCollapsed, !RunningApps.shared.liveEntries().isEmpty {
-            // Expanding: show cards instead, dock stays collapsed.
-            DispatchQueue.main.async {
-                CardSwitcher.shared.show(manager: manager)
-            }
-            return
-        }
-        // Collapsing (or nothing registered): original behavior.
-        let selector = NSSelectorFromString("ed_toggleDockCollapse")
-        guard let method = class_getInstanceMethod(
-            type(of: manager), selector) else { return }
-        typealias IMP = @convention(c) (AnyObject, Selector) -> Void
-        let imp = unsafeBitCast(method_getImplementation(method), to: IMP.self)
-        imp(manager, selector)
     }
 
     private func callOriginalAdd(_ manager: NSObject,

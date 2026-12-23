@@ -210,6 +210,14 @@ enum ThumbnailStore {
         }
     }
 
+    static func delete(uuid: String) {
+        for directory in directories() {
+            try? FileManager.default.removeItem(at: directory
+                .appendingPathComponent(
+                    "\(uuid.uppercased()).jpg"))
+        }
+    }
+
     static func purgeAll() {
         for directory in directories() {
             let files = (try? FileManager.default
@@ -310,9 +318,6 @@ final class ThumbnailCapture: NSObject {
         captureSoon()
         // Periodic refresh keeps the slot current even if a
         // trigger is missed; overwritten in place each time.
-        Timer.scheduledTimer(withTimeInterval: 4, repeats: true) {
-            [weak self] _ in self?.capture()
-        }
     }
 
     @objc private func captureSoon() {
@@ -387,19 +392,14 @@ final class ThumbnailCapture: NSObject {
         return maxValue - minValue < 10
     }
 
-    /// The guest's data UUID appears in its container paths.
+    /// Upstream sets guest HOME to .../Data/Application/<dataUUID>,
+    /// so the last component is the data UUID the host registers.
+    /// (LP_HOME_PATH's first UUID is the extension/App Group one.)
     private static func dataUUID() -> String? {
-        let env = ProcessInfo.processInfo.environment
-        let pattern = "[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}"
-            + "-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}"
-        for key in ["LP_HOME_PATH", "HOME", "LC_HOME_PATH"] {
-            guard let value = env[key],
-                  let range = value.range(
-                    of: pattern, options: .regularExpression)
-            else { continue }
-            return String(value[range]).uppercased()
-        }
-        return nil
+        guard let home = ProcessInfo.processInfo
+            .environment["HOME"] else { return nil }
+        return URL(fileURLWithPath: home)
+            .lastPathComponent.uppercased()
     }
 }
 

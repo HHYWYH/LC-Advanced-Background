@@ -214,44 +214,11 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                       height: min(bounds.height * 0.60, width * 1.95))
     }
 
-    /// The guest scene is composited from a remote layer; its
-    /// contents may be an IOSurface/CGImage we can lift directly
-    /// even when drawHierarchy comes back blank.
-    private static func layerContentsImage(
-        in view: UIView) -> UIImage? {
-        var best: UIImage?
-        var bestArea: CGFloat = 0
-        func walk(_ layer: CALayer) {
-            if let contents = layer.contents {
-                let image: UIImage?
-                if CFGetTypeID(contents as CFTypeRef)
-                    == CGImage.typeID {
-                    image = UIImage(cgImage: contents as! CGImage)
-                } else {
-                    image = nil
-                }
-                if let image,
-                   layer.bounds.width > view.bounds.width * 0.7,
-                   image.size.width >= 200,
-                   !ThumbnailCapture.isUniformImage(image) {
-                    let area = image.size.width * image.size.height
-                    if area > bestArea {
-                        bestArea = area
-                        best = image
-                    }
-                }
-            }
-            layer.sublayers?.forEach(walk)
-        }
-        walk(view.layer)
-        return best
-    }
-
     private func updateDiagnostics() {
         guard let root = rootViewController?.view,
               let debug = root.viewWithTag(400) as? UILabel
         else { return }
-        var lines = ["诊断 build22 · 运行 \(entries.count)"]
+        var lines = ["诊断 build23 · 运行 \(entries.count)"]
         for entry in entries {
             let thumb = ThumbnailStore.image(uuid: entry.uuid)
             let snapshots = ThumbnailStore
@@ -413,26 +380,6 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
 
     /// Terminate the guest via its window controller's official
     /// close path (same as the window bar's ✕ button).
-    private var coverWindow: UIWindow?
-
-    private func showCover() {
-        guard coverWindow == nil,
-              let scene = UIApplication.shared.connectedScenes
-                .compactMap({ $0 as? UIWindowScene }).first
-        else { return }
-        let cover = UIWindow(windowScene: scene)
-        cover.windowLevel = .alert - 1
-        cover.backgroundColor = .black
-        cover.rootViewController = UIViewController()
-        cover.isHidden = false
-        coverWindow = cover
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-            [weak self] in
-            self?.coverWindow?.isHidden = true
-            self?.coverWindow = nil
-        }
-    }
-
     private func terminate(_ entry: RunningAppEntry) {
         guard let view = entry.view else { return }
         let delegateSelector = NSSelectorFromString("_viewDelegate")
@@ -451,34 +398,9 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                 // expects the view in its hierarchy). Alpha 0
                 // keeps cleanup intact; the curl then animates
                 // an invisible view.
-                // Detach for the clean no-curl effect, then do
-                // the registry cleanup ourselves: detaching
-                // alone left the app un-relaunchable because
-                // the manager kept its running entry.
-                let superview = view.superview
-                CATransaction.begin()
-                CATransaction.setDisableActions(true)
-                if let vc = controller as? UIViewController {
-                    vc.view.alpha = 0
-                    vc.view.removeFromSuperview()
-                }
-                view.alpha = 0
-                view.removeFromSuperview()
-                CATransaction.commit()
+                view.isHidden = true
                 _ = controller.perform(closeSelector)
-                if let manager {
-                    let sel = NSSelectorFromString(
-                        "removeRunningApp:")
-                    if manager.responds(to: sel) {
-                        _ = manager.perform(sel, with: entry.uuid)
-                    }
-                }
-                // Put the (now terminated) view back hidden so
-                // any later official cleanup finds its hierarchy.
-                if let superview {
-                    view.isHidden = true
-                    superview.addSubview(view)
-                }
+                ThumbnailStore.delete(uuid: entry.uuid)
                 return
             }
         }
