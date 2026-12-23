@@ -94,7 +94,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         blur.addGestureRecognizer(UITapGestureRecognizer(
             target: self, action: #selector(backgroundTapped)))
         let dim = UIView()
-        dim.backgroundColor = UIColor.black.withAlphaComponent(0.28)
+        dim.backgroundColor = UIColor.black.withAlphaComponent(0.12)
         dim.frame = root.bounds
         dim.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         dim.isUserInteractionEnabled = false
@@ -112,6 +112,16 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         headerLabel.font = .systemFont(ofSize: 19, weight: .semibold)
         root.addSubview(headerLabel)
         self.headerLabel = headerLabel
+
+        let debug = UILabel()
+        debug.numberOfLines = 4
+        debug.font = .monospacedSystemFont(ofSize: 10, weight: .regular)
+        debug.textColor = UIColor.white.withAlphaComponent(0.85)
+        debug.backgroundColor = UIColor.black.withAlphaComponent(0.45)
+        debug.layer.cornerRadius = 8
+        debug.layer.masksToBounds = true
+        debug.tag = 400
+        root.addSubview(debug)
 
         let scrollView = UIScrollView()
         scrollView.showsHorizontalScrollIndicator = false
@@ -198,6 +208,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         if let bounds = rootViewController?.view.bounds {
             layout(bounds: bounds)
         }
+        updateDiagnostics()
         // Keep the browsing position across rebuilds (thumbnail
         // refresh, closing a card), clamped so closing the last
         // card cannot leave the switcher scrolled past the end.
@@ -214,6 +225,29 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         let width = min(bounds.width * 0.70, 300)
         return CGSize(width: width,
                       height: min(bounds.height * 0.60, width * 1.95))
+    }
+
+    private func updateDiagnostics() {
+        guard let root = rootViewController?.view,
+              let debug = root.viewWithTag(400) as? UILabel
+        else { return }
+        var lines = ["诊断 build14 · 运行 \(entries.count)"]
+        for entry in entries {
+            let thumb = ThumbnailStore.image(uuid: entry.uuid)
+            lines.append(
+                "\(entry.name): 缩略图\(thumb == nil ? "无" : "有")"
+                + " 窗口\(entry.view == nil ? "无" : "有")")
+            if let status = ThumbnailStore.status(uuid: entry.uuid) {
+                lines.append("  guest: \(status)")
+            } else {
+                lines.append("  guest: 无状态文件(未注入/未捕获)")
+            }
+        }
+        debug.text = lines.joined(separator: "\n")
+        debug.frame = CGRect(
+            x: 12, y: root.safeAreaInsets.top + 6,
+            width: root.bounds.width - 24, height: 76)
+        root.bringSubviewToFront(debug)
     }
 
     private func layout(bounds: CGRect) {
@@ -307,13 +341,12 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         withVelocity velocity: CGPoint,
         targetContentOffset: UnsafeMutablePointer<CGPoint>) {
         guard let card = cards.first else { return }
+        // Card i is centered exactly at contentOffset i*stride
+        // (sideInset positions the first card in the middle).
         let stride = card.frame.width * 0.80
-        let sideInset = (scrollView.bounds.width - card.frame.width) / 2
-        let proposed = targetContentOffset.pointee.x + sideInset
         let index = max(0, min(cards.count - 1,
-                               Int((proposed / stride).rounded())))
-        targetContentOffset.pointee.x =
-            CGFloat(index) * stride - sideInset
+            Int((targetContentOffset.pointee.x / stride).rounded())))
+        targetContentOffset.pointee.x = CGFloat(index) * stride
     }
 
     func gestureRecognizer(

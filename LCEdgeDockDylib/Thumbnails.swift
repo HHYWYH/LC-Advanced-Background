@@ -95,6 +95,29 @@ enum ThumbnailStore {
         return nil
     }
 
+    static func status(uuid: String) -> String? {
+        for directory in directories() {
+            let url = directory.appendingPathComponent(
+                "\(uuid.uppercased()).status.txt")
+            if let text = try? String(contentsOf: url,
+                                       encoding: .utf8) {
+                return text
+            }
+        }
+        return nil
+    }
+
+    static func writeStatus(_ text: String, uuid: String) {
+        for directory in directories() {
+            try? FileManager.default.createDirectory(
+                at: directory, withIntermediateDirectories: true)
+            try? text.write(
+                to: directory.appendingPathComponent(
+                    "\(uuid.uppercased()).status.txt"),
+                atomically: true, encoding: .utf8)
+        }
+    }
+
     static func save(_ image: UIImage, uuid: String) {
         guard let data = image.jpegData(compressionQuality: 0.65)
         else { return }
@@ -148,7 +171,9 @@ final class ThumbnailCapture: NSObject {
         guard !started else { return }
         started = true
         uuid = Self.dataUUID()
-        guard uuid != nil else { return }
+        guard let uuid else { return }
+        ThumbnailStore.writeStatus(
+            "已注入,等待捕获 uuid=\(uuid.prefix(8))", uuid: uuid)
 
         let center = NotificationCenter.default
         center.addObserver(
@@ -221,6 +246,13 @@ final class ThumbnailCapture: NSObject {
                 captured = layerImage
             }
         }
+        ThumbnailStore.writeStatus(
+            "已注入 uuid=\(uuid.prefix(8)) 窗口"
+            + "\(Int(window.bounds.width))x"
+            + "\(Int(window.bounds.height)) "
+            + (Self.isUniformImage(captured)
+               ? "截图空白" : "截图正常已写入"),
+            uuid: uuid)
         guard !Self.isUniformImage(captured) else { return }
         ThumbnailStore.save(captured, uuid: uuid)
     }
@@ -409,7 +441,7 @@ enum Glass {
             -> Unmanaged<AnyObject>?
         let imp = unsafeBitCast(
             method_getImplementation(method), to: IMP.self)
-        // UIGlassEffectStyle.regular == 0
+        // UIGlassEffectStyle.clear == 1 (tab-bar clarity)
         guard let effect = imp(allocated, initSelector, 0)?
             .takeUnretainedValue() as? UIVisualEffect
         else { return nil }
