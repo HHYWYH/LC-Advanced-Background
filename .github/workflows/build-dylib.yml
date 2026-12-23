@@ -61,11 +61,11 @@ jobs:
             exit 1
           fi
           TAG="v${VERSION}"
-          TITLE="LC 侧边坞 v${VERSION}"
+          TITLE="LC高级后台 v${VERSION}"
           echo "Publishing release $TAG"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" LCEdgeDock.dylib --clobber
-            gh release edit "$TAG" --title "$TITLE" --notes "Phase 0 技术验证探针"
+            gh release edit "$TAG" --title "$TITLE" --notes "多任务自动收起 + 卡片式后台切换与清理"
           else
-            gh release create "$TAG" LCEdgeDock.dylib --title "$TITLE" --notes "Phase 0 技术验证探针"
+            gh release create "$TAG" LCEdgeDock.dylib --title "$TITLE" --notes "多任务自动收起 + 卡片式后台切换与清理"
           fi
