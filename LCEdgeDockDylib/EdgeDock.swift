@@ -188,6 +188,19 @@ final class EdgeDockHook: NSObject {
                                 view: UIView?) {
         let manager = self as NSObject
         RunningApps.shared.register(name: appName, uuid: appUUID, view: view)
+        // Official chrome never appears: hide the dock view before
+        // its first display and the window bar of the new window.
+        FloatingOrb.dockView(of: manager)?.isHidden = true
+        if let view {
+            let delegateSelector = NSSelectorFromString("_viewDelegate")
+            if view.responds(to: delegateSelector),
+               let controller = view.perform(delegateSelector)?
+                   .takeUnretainedValue() as? NSObject,
+               let navigationBar = controller.value(
+                   forKey: "navigationBar") as? UIView {
+                navigationBar.isHidden = true
+            }
+        }
         // Collapse before the original runs so the dock's first
         // frame for this app is already the collapsed button.
         manager.setValue(true, forKey: "isCollapsed")

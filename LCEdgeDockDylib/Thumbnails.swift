@@ -5,9 +5,11 @@ import UIKit
 // remote scene (drawHierarchy yields a blank white image; iOS's
 // own switcher thumbnails come from SpringBoard, which a plugin
 // inside LiveContainer cannot reach). Instead, the copy of this
-// dylib loaded inside each multitask guest periodically snapshots
-// its own window and writes a JPEG into the shared app-group
-// container, where the host-side switcher reads it.
+// dylib loaded inside each multitask guest snapshots its own
+// window on demand (entry-strip tap, or resigning active) and
+// writes a JPEG into the shared app-group container — one cache
+// slot per app, overwritten on each capture — where the
+// host-side switcher reads it.
 
 enum ThumbnailStore {
     static func directory() -> URL? {
@@ -18,6 +20,17 @@ enum ThumbnailStore {
 
     static func fileURL(uuid: String) -> URL? {
         directory()?.appendingPathComponent("\(uuid).jpg")
+    }
+
+    static let captureNotification =
+        "com.john.lcadvancedbackground.captureNow"
+
+    /// Ask the frontmost guest to snapshot itself right now.
+    static func requestCapture() {
+        CFNotificationCenterPostNotification(
+            CFNotificationCenterGetDarwinNotifyCenter(),
+            CFNotificationName(captureNotification as CFString),
+            nil, nil, true)
     }
 
     static func image(uuid: String) -> UIImage? {
@@ -58,7 +71,6 @@ final class ThumbnailCapture {
     static let shared = ThumbnailCapture()
 
     private var started = false
-    private var timer: Timer?
     private var uuid: String?
 
     private init() {}
@@ -76,11 +88,22 @@ final class ThumbnailCapture {
         center.addObserver(
             self, selector: #selector(captureSoon),
             name: UIApplication.didBecomeActiveNotification, object: nil)
-        let timer = Timer(timeInterval: 4, repeats: true) { [weak self] _ in
-            self?.capture()
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
+        // Capture on demand: the host posts a Darwin notification
+        // the instant the entry strip is tapped, and only the
+        // active (frontmost) guest answers, overwriting its
+        // thumbnail cache slot. willResignActive above covers
+        // leaving the app by other routes.
+        CFNotificationCenterAddObserver(
+            CFNotificationCenterGetDarwinNotifyCenter(),
+            Unmanaged.passUnretained(self).toOpaque(),
+            { _, observer, _, _, _ in
+                guard let observer else { return }
+                let capture = Unmanaged<ThumbnailCapture>
+                    .fromOpaque(observer).takeUnretainedValue()
+                DispatchQueue.main.async { capture.capture() }
+            },
+            ThumbnailStore.captureNotification as CFString,
+            nil, .deliverImmediately)
         captureSoon()
     }
 
@@ -90,7 +113,7 @@ final class ThumbnailCapture {
         }
     }
 
-    private func capture() {
+    func capture() {
         guard let uuid,
               UIApplication.shared.applicationState == .active,
               let window = UIApplication.shared.connectedScenes

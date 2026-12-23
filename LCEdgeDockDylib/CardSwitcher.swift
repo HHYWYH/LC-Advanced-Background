@@ -43,8 +43,21 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         rootViewController = viewController
         self.window = window
 
+        // Fresh thumbnail of the frontmost app, captured at the
+        // tap instant; cards first show the cached slot, then
+        // refresh in place when the new capture lands.
+        ThumbnailStore.requestCapture()
         buildUI(in: viewController.view)
         rebuildCards()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
+            [weak self] in
+            guard let self, self.isOpen,
+                  let scrollView = self.scrollView else { return }
+            let offset = scrollView.contentOffset
+            self.rebuildCards()
+            scrollView.contentOffset = offset
+            self.updateScrollEffects()
+        }
         window.isHidden = false
         viewController.view.alpha = 0
         UIView.animate(withDuration: 0.25) {
@@ -509,11 +522,12 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
     }
 }
 
-// MARK: - Floating entry orb (our own control, not the dock's)
+// MARK: - Edge strip entry (our own control, not the dock's)
 
-/// Liquid-glass orb docked to a screen edge; tap opens the card
-/// switcher, drag moves it between edges. The official dock is
-/// kept collapsed and hidden so only this entry shows.
+/// Transparent liquid-glass rounded strip docked to a screen
+/// edge; tap opens the card switcher, drag moves it between
+/// edges. The official dock is kept collapsed and hidden so only
+/// this entry shows.
 final class FloatingOrb {
     static let shared = FloatingOrb()
 
@@ -522,8 +536,8 @@ final class FloatingOrb {
     private var timer: Timer?
     private weak var manager: NSObject?
     private let defaults = UserDefaults.standard
-    private let sideKey = "LCAdvancedBackground.orbOnRight"
-    private let yKey = "LCAdvancedBackground.orbYRatio"
+    private let sideKey = "LCAdvancedBackground.stripOnRight"
+    private let yKey = "LCAdvancedBackground.stripYRatio"
 
     private init() {}
 
@@ -541,7 +555,7 @@ final class FloatingOrb {
     private func refresh() {
         guard let manager else { return }
         // Keep the official dock collapsed and out of sight; the
-        // orb replaces it as the entry point.
+        // strip replaces it as the entry point.
         if (manager.value(forKey: "isCollapsed") as? Bool) == false {
             manager.setValue(true, forKey: "isCollapsed")
             EdgeDockAutoCollapse.notify(manager)
@@ -565,57 +579,50 @@ final class FloatingOrb {
     }
 
     private func buildWindow(scene: UIWindowScene) {
-        let orb = UIWindow(windowScene: scene)
-        orb.windowLevel = .alert
-        orb.backgroundColor = .clear
+        let strip = UIWindow(windowScene: scene)
+        strip.windowLevel = .alert
+        strip.backgroundColor = .clear
         let viewController = UIViewController()
         viewController.view.backgroundColor = .clear
 
-        let glass = Glass.makeView(cornerRadius: 28)
-        glass.frame = CGRect(x: 0, y: 0, width: 56, height: 56)
+        // Visible glass strip; the window is wider than the strip
+        // so the tap target stays comfortable.
+        let glass = Glass.makeView(cornerRadius: 6)
+        glass.frame = CGRect(x: 9, y: 0, width: 12, height: 96)
         viewController.view.addSubview(glass)
-
-        let icon = UIImageView(image: UIImage(
-            systemName: "square.stack.3d.up.fill",
-            withConfiguration: UIImage.SymbolConfiguration(
-                pointSize: 24, weight: .medium)))
-        icon.tintColor = .white
-        icon.contentMode = .center
-        icon.frame = glass.bounds
-        glass.contentView.addSubview(icon)
 
         let badge = UILabel()
         badge.textColor = .white
-        badge.font = .systemFont(ofSize: 11, weight: .bold)
+        badge.font = .systemFont(ofSize: 10, weight: .bold)
         badge.textAlignment = .center
         badge.backgroundColor = .systemBlue
-        badge.layer.cornerRadius = 9
+        badge.layer.cornerRadius = 8
         badge.layer.masksToBounds = true
-        badge.frame = CGRect(x: 38, y: -2, width: 18, height: 18)
+        badge.frame = CGRect(x: 7, y: -6, width: 16, height: 16)
         viewController.view.addSubview(badge)
         badgeLabel = badge
 
         let button = UIButton(type: .custom)
-        button.frame = CGRect(x: 0, y: 0, width: 56, height: 56)
+        button.frame = CGRect(x: 0, y: 0, width: 30, height: 96)
         button.addTarget(self, action: #selector(tapped),
                          for: .touchUpInside)
         button.addGestureRecognizer(UIPanGestureRecognizer(
             target: self, action: #selector(panned(_:))))
         viewController.view.addSubview(button)
 
-        orb.rootViewController = viewController
-        window = orb
+        strip.rootViewController = viewController
+        window = strip
     }
 
     private func positionWindow(in scene: UIWindowScene) {
         guard let window else { return }
         let screen = scene.coordinateSpace.bounds
         let onRight = defaults.object(forKey: sideKey) as? Bool ?? true
-        let yRatio = defaults.object(forKey: yKey) as? Double ?? 0.62
-        let x = onRight ? screen.width - 56 - 10 : 10
-        let y = min(max(screen.height * CGFloat(yRatio) - 28, 80),
-                    screen.height - 140)
-        window.frame = CGRect(x: x, y: y, width: 56, height: 56)
+        let yRatio = defaults.object(forKey: yKey) as? Double ?? 0.55
+        let x = onRight ? screen.width - 30 : 0
+        let y = min(max(screen.height * CGFloat(yRatio) - 48, 80),
+                    screen.height - 180)
+        window.frame = CGRect(x: x, y: y, width: 30, height: 96)
     }
 
     @objc private func tapped() {
@@ -651,7 +658,7 @@ final class FloatingOrb {
         }
     }
 
-    private static func dockView(of manager: NSObject) -> UIView? {
+    static func dockView(of manager: NSObject) -> UIView? {
         for child in Mirror(reflecting: manager).children
         where child.label == "hostingController" {
             if let controller = child.value as? UIViewController {
@@ -661,4 +668,3 @@ final class FloatingOrb {
         return nil
     }
 }
-SWIFT
