@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local sanity checks for the LCEdgeDock probe project.
+"""Local sanity checks for the LCEdgeDock project.
 
 There is no local Xcode here; compilation is verified by CI only.
 This catches missing files and obvious inconsistencies before push.
@@ -17,6 +17,7 @@ required = [
     "docs/DESIGN.md",
     "LCEdgeDockDylib/Bootstrap.m",
     "LCEdgeDockDylib/EdgeDock.swift",
+    "LCEdgeDockDylib/CardSwitcher.swift",
     ".github/workflows/build-dylib.yml",
 ]
 for rel in required:

@@ -1,31 +1,70 @@
 import ObjectiveC
 import UIKit
 
-// LCEdgeDock v0.2 — auto-collapse the official multitask dock.
+// LCEdgeDock — auto-collapse the official multitask dock, and
+// replace its expanded state with a card-style app switcher.
 //
-// Scope (2026-12-23, replacing the original sidebar design): when a
-// multitask app opens, LiveContainer's own dock (right side) and
-// window bar (top) should start collapsed, leaving only the small
-// blue expand button. Official LiveContainer has no setting for
-// this: `MultitaskDockManager.isCollapsed` defaults to false and is
-// never persisted (upstream issue #1785 asks for exactly this).
+// Scope (2026-12-23): when a multitask app opens, LiveContainer's
+// own dock (right side) and window bar (top) start collapsed,
+// leaving only the small blue expand button. Official
+// LiveContainer has no setting for this: `MultitaskDockManager.
+// isCollapsed` defaults to false and is never persisted (upstream
+// issue #1785). Tapping the blue button normally expands the dock
+// into a column of icons that can switch/minimize but never close
+// apps; LCEdgeDock intercepts that tap and shows iOS-style cards
+// instead (tap to switch, swipe up / ✕ to close, clear-all).
 //
-// No replica UI is needed. This dylib runs only in the
-// LiveContainer host process and drives the official state:
+// Everything runs in the LiveContainer host process only, driving
+// official state via runtime hooks:
 //   * preset `isCollapsed = true` on the shared dock manager;
-//   * hook `addRunningApp:appUUID:view:` (called once per multitask
-//     window creation) to re-collapse before each new app opens,
-//     then `notifyDockCollapseChanged` so maximized windows hide
-//     their window bar (`hideWindowBar = isCollapsed && isMaximized`
-//     in DecoratedAppSceneViewController).
-// The user can still expand the dock manually at any time; it only
-// re-collapses when another multitask app is opened. Guest
-// processes (classic and LiveProcess) return immediately.
+//   * hook `addRunningApp:appUUID:view:` to re-collapse before each
+//     new app opens and to register the window for the switcher;
+//   * hook `removeRunningApp:` to unregister closed windows;
+//   * hook `toggleDockCollapse` to present cards instead of
+//     expanding (collapsing still goes through the original).
+// Guest processes (classic and LiveProcess) return immediately.
 
 @_cdecl("LCEdgeDockStart")
 public func lcEdgeDockStart() {
     DispatchQueue.main.async {
         EdgeDockAutoCollapse.shared.start()
+    }
+}
+
+/// One running multitask window, as registered with the dock.
+final class RunningAppEntry {
+    let name: String
+    let uuid: String
+    weak var view: UIView?
+
+    init(name: String, uuid: String, view: UIView?) {
+        self.name = name
+        self.uuid = uuid
+        self.view = view
+    }
+}
+
+/// Registry of running multitask windows, maintained from the
+/// dock's add/remove hooks. Oldest first.
+final class RunningApps {
+    static let shared = RunningApps()
+    private(set) var entries: [RunningAppEntry] = []
+
+    private init() {}
+
+    func register(name: String, uuid: String, view: UIView?) {
+        entries.removeAll { $0.uuid == uuid }
+        entries.append(RunningAppEntry(name: name, uuid: uuid, view: view))
+    }
+
+    func unregister(uuid: String) {
+        entries.removeAll { $0.uuid == uuid }
+    }
+
+    /// Entries whose window view is still alive, most recent first.
+    func liveEntries() -> [RunningAppEntry] {
+        entries.removeAll { $0.view == nil }
+        return entries.reversed()
     }
 }
 
@@ -43,7 +82,7 @@ final class EdgeDockAutoCollapse {
         guard let manager = Self.dockManager() else { return }
         self.manager = manager
         Self.collapse(manager)
-        Self.installHook(on: type(of: manager))
+        Self.installHooks(on: type(of: manager))
     }
 
     /// Host process only: classic guests share the host bundle ID
@@ -93,17 +132,29 @@ final class EdgeDockAutoCollapse {
         }
     }
 
-    private static func notify(_ manager: NSObject) {
+    static func notify(_ manager: NSObject) {
         let selector = NSSelectorFromString("notifyDockCollapseChanged")
         guard manager.responds(to: selector) else { return }
         _ = manager.perform(selector)
     }
 
-    private static func installHook(on managerClass: AnyClass) {
-        let originalSelector = NSSelectorFromString(
-            "addRunningApp:appUUID:view:")
-        let hookSelector = NSSelectorFromString(
-            "ed_addRunningApp:appUUID:view:")
+    private static func installHooks(on managerClass: AnyClass) {
+        swizzle(managerClass,
+                original: "addRunningApp:appUUID:view:",
+                hook: "ed_addRunningApp:appUUID:view:")
+        swizzle(managerClass,
+                original: "removeRunningApp:",
+                hook: "ed_removeRunningApp:")
+        swizzle(managerClass,
+                original: "toggleDockCollapse",
+                hook: "ed_toggleDockCollapse")
+    }
+
+    private static func swizzle(_ managerClass: AnyClass,
+                                original: String,
+                                hook: String) {
+        let originalSelector = NSSelectorFromString(original)
+        let hookSelector = NSSelectorFromString(hook)
         guard let originalMethod = class_getInstanceMethod(
                 managerClass, originalSelector),
               let hookMethod = class_getInstanceMethod(
@@ -120,29 +171,61 @@ final class EdgeDockAutoCollapse {
 
 /// Hook implementations, transplanted onto MultitaskDockManager via
 /// method swizzling; `self` inside is the dock manager instance.
+/// After each exchange, the `ed_` selector holds the original
+/// implementation.
 final class EdgeDockHook: NSObject {
     @objc func ed_addRunningApp(_ appName: String,
                                 appUUID: String,
                                 view: UIView?) {
         let manager = self as NSObject
+        RunningApps.shared.register(name: appName, uuid: appUUID, view: view)
         // Collapse before the original runs so the dock's first
         // frame for this app is already the collapsed button.
         manager.setValue(true, forKey: "isCollapsed")
-
-        // After the exchange, the hook selector holds the original
-        // implementation.
-        let originalSelector = NSSelectorFromString(
-            "ed_addRunningApp:appUUID:view:")
-        if let method = class_getInstanceMethod(
-            type(of: manager), originalSelector) {
-            typealias IMP = @convention(c) (
-                AnyObject, Selector, NSString, NSString, UIView?) -> Void
-            let imp = unsafeBitCast(
-                method_getImplementation(method), to: IMP.self)
-            imp(manager, originalSelector,
-                appName as NSString, appUUID as NSString, view)
-        }
-
+        callOriginalAdd(manager, appName, appUUID, view)
         EdgeDockAutoCollapse.collapse(manager)
+    }
+
+    @objc func ed_removeRunningApp(_ appUUID: String) {
+        let manager = self as NSObject
+        RunningApps.shared.unregister(uuid: appUUID)
+        let selector = NSSelectorFromString("ed_removeRunningApp:")
+        guard let method = class_getInstanceMethod(
+            type(of: manager), selector) else { return }
+        typealias IMP = @convention(c) (AnyObject, Selector, NSString) -> Void
+        let imp = unsafeBitCast(method_getImplementation(method), to: IMP.self)
+        imp(manager, selector, appUUID as NSString)
+    }
+
+    @objc func ed_toggleDockCollapse() {
+        let manager = self as NSObject
+        let isCollapsed = manager.value(forKey: "isCollapsed") as? Bool ?? false
+        if isCollapsed, !RunningApps.shared.liveEntries().isEmpty {
+            // Expanding: show cards instead, dock stays collapsed.
+            DispatchQueue.main.async {
+                CardSwitcher.shared.show(manager: manager)
+            }
+            return
+        }
+        // Collapsing (or nothing registered): original behavior.
+        let selector = NSSelectorFromString("ed_toggleDockCollapse")
+        guard let method = class_getInstanceMethod(
+            type(of: manager), selector) else { return }
+        typealias IMP = @convention(c) (AnyObject, Selector) -> Void
+        let imp = unsafeBitCast(method_getImplementation(method), to: IMP.self)
+        imp(manager, selector)
+    }
+
+    private func callOriginalAdd(_ manager: NSObject,
+                                 _ appName: String,
+                                 _ appUUID: String,
+                                 _ view: UIView?) {
+        let selector = NSSelectorFromString("ed_addRunningApp:appUUID:view:")
+        guard let method = class_getInstanceMethod(
+            type(of: manager), selector) else { return }
+        typealias IMP = @convention(c) (
+            AnyObject, Selector, NSString, NSString, UIView?) -> Void
+        let imp = unsafeBitCast(method_getImplementation(method), to: IMP.self)
+        imp(manager, selector, appName as NSString, appUUID as NSString, view)
     }
 }

@@ -531,3 +531,9 @@ John 真机实测后撤销原三态侧边条需求：普通模式下探针把手
 核查结论：官方设置无法实现。`MultitaskDockManager.isCollapsed` 默认 `false` 且不持久化，设置页只有 Dock 宽度、隐藏已收起的 Dock、窗口栏位置、以最大化启动等项，没有「启动时收起」；上游 issue #1785 正是请求此功能。顶栏隐藏逻辑为 `hideWindowBar = isCollapsed && isMaximized`（DecoratedAppSceneViewController），即 Dock 一收起、窗口最大化时顶栏自动消失。
 
 因此不需要复刻官方侧栏：插件改为仅在 LC 本体进程运行，预置 `isCollapsed = true`，并 hook `addRunningApp:appUUID:view:` 在每个多任务窗口创建时重新收起 + `notifyDockCollapseChanged`。用户手动展开不受影响，下次打开新应用再自动收起。v0.2 起按此实现，Phase 0 探针（把手/诊断面板）移除。
+
+## 附录 F：卡片切换器（2026-12-23，v0.3）
+
+自动收起真机验证通过后，John 指出官方侧栏中的项目无法像清理后台一样清掉，要求手机后台式卡片切换 + 清理。方案 A（John 已选）：点蓝色展开按钮不展开官方侧栏，直接弹出卡片切换器。
+
+实现要点：hook `addRunningApp:appUUID:view:` / `removeRunningApp:` 维护运行窗口注册表（名称/UUID/弱引用视图）；hook `toggleDockCollapse`，收起状态下的展开请求改为呈现卡片界面（无注册项时回退官方展开，避免误伤）；卡片点按复刻官方带到前台逻辑（取消隐藏、alpha/transform 复位、bringSubviewToFront）；上滑或 ✕ 调用窗口控制器官方 `closeWindow` 真终止 guest；「清理全部」二次确认后逐个关闭；「最小化全部」调用官方 `minimizeAllWindowsWithExcept:`。卡片预览用窗口 drawHierarchy 截图，均匀色（远程场景截不到）时降级为首字母卡面，需真机确认预览是否可见。
