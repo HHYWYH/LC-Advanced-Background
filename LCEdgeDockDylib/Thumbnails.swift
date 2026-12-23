@@ -67,13 +67,13 @@ enum ThumbnailStore {
 }
 
 /// Runs inside a multitask guest process only.
-final class ThumbnailCapture {
+final class ThumbnailCapture: NSObject {
     static let shared = ThumbnailCapture()
 
     private var started = false
     private var uuid: String?
 
-    private init() {}
+    private override init() { super.init() }
 
     func start() {
         guard !started else { return }
@@ -263,7 +263,13 @@ enum Glass {
               let cls = NSClassFromString("UIGlassEffect")
         else { return nil }
         let allocSelector = NSSelectorFromString("alloc")
-        guard let allocated = cls.perform(allocSelector)?
+        guard let allocMethod = class_getClassMethod(cls, allocSelector)
+        else { return nil }
+        typealias AllocIMP = @convention(c) (AnyClass, Selector)
+            -> Unmanaged<AnyObject>?
+        let allocIMP = unsafeBitCast(
+            method_getImplementation(allocMethod), to: AllocIMP.self)
+        guard let allocated = allocIMP(cls, allocSelector)?
             .takeUnretainedValue() as? NSObject else { return nil }
         let initSelector = NSSelectorFromString("initWithStyle:")
         guard let method = class_getInstanceMethod(

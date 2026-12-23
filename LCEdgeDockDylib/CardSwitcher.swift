@@ -528,7 +528,7 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
 /// edge; tap opens the card switcher, drag moves it between
 /// edges. The official dock is kept collapsed and hidden so only
 /// this entry shows.
-final class FloatingOrb {
+final class FloatingOrb: NSObject {
     static let shared = FloatingOrb()
 
     private var window: UIWindow?
@@ -539,7 +539,7 @@ final class FloatingOrb {
     private let sideKey = "LCAdvancedBackground.stripOnRight"
     private let yKey = "LCAdvancedBackground.stripYRatio"
 
-    private init() {}
+    private override init() { super.init() }
 
     func start(manager: NSObject) {
         self.manager = manager

@@ -92,8 +92,6 @@ final class EdgeDockAutoCollapse: NSObject {
         FloatingOrb.shared.start(manager: manager)
     }
 
-    }
-
     /// Host process only: classic guests share the host bundle ID
     /// but have HOME redirected into the guest container, and
     /// multitask guests run in LiveProcess with LP_HOME_PATH set.

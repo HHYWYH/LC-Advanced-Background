@@ -40,6 +40,19 @@ for needle in ["LCEdgeDockStart", "LP_HOME_PATH", "LC_HOME_PATH"]:
     if needle not in swift:
         errors.append(f"EdgeDock.swift missing: {needle}")
 
+# Brace balance per Swift file (strings/comments stripped naively):
+# an extra closing brace once slipped through to CI undetected.
+for rel in ["LCEdgeDockDylib/EdgeDock.swift",
+            "LCEdgeDockDylib/CardSwitcher.swift",
+            "LCEdgeDockDylib/Thumbnails.swift"]:
+    text = (ROOT / rel).read_text(encoding="utf-8")
+    text = re.sub(r'"(?:\\.|[^"\\])*"', '""', text)
+    text = re.sub(r"//[^\n]*", "", text)
+    if text.count("{") != text.count("}"):
+        errors.append(
+            f"{rel} brace imbalance: "
+            f"{text.count('{')} open vs {text.count('}')} close")
+
 bootstrap = (ROOT / "LCEdgeDockDylib/Bootstrap.m").read_text(encoding="utf-8")
 if "LCEdgeDockStart" not in bootstrap:
     errors.append("Bootstrap.m does not call LCEdgeDockStart")
