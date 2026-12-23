@@ -91,6 +91,7 @@ final class EdgeDockAutoCollapse: NSObject {
         // how it was triggered.
         manager.addObserver(self, forKeyPath: "isCollapsed",
                             options: [.new], context: nil)
+        DockTapOverlay.shared.start(manager: manager)
     }
 
     override func observeValue(forKeyPath keyPath: String?,

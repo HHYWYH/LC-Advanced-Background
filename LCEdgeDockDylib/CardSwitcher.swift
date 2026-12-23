@@ -471,3 +471,120 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
         return maxValue - minValue < 12
     }
 }
+
+// MARK: - Collapsed-dock tap overlay
+
+/// Transparent button placed exactly over the collapsed dock's
+/// blue button. The dock's own tap handler is SwiftUI code that
+/// bypasses ObjC swizzling, and its `isCollapsed` Swift property
+/// is not KVO-dynamic, so intercepting the touch itself is the
+/// reliable route. A timer keeps the overlay glued to the dock
+/// frame (rotation, drag, hide-to-side) and hides it whenever the
+/// dock is expanded, hidden, or no apps are running.
+final class DockTapOverlay {
+    static let shared = DockTapOverlay()
+
+    private var window: UIWindow?
+    private var timer: Timer?
+    private weak var manager: NSObject?
+
+    private init() {}
+
+    func start(manager: NSObject) {
+        self.manager = manager
+        timer?.invalidate()
+        let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
+            self?.refresh()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+        refresh()
+    }
+
+    private func refresh() {
+        guard let manager,
+              (manager.value(forKey: "isCollapsed") as? Bool) == true,
+              !RunningApps.shared.liveEntries().isEmpty,
+              let dockView = Self.dockView(of: manager),
+              dockView.superview != nil, !dockView.isHidden,
+              dockView.alpha > 0.1,
+              let scene = dockView.window?.windowScene
+        else {
+            window?.isHidden = true
+            return
+        }
+        let frame = dockView.convert(dockView.bounds, to: nil)
+        guard frame.width > 10, frame.height > 10 else {
+            window?.isHidden = true
+            return
+        }
+        if window == nil {
+            let overlay = UIWindow(windowScene: scene)
+            overlay.windowLevel = .alert
+            overlay.backgroundColor = .clear
+            let viewController = UIViewController()
+            viewController.view.backgroundColor = .clear
+            let button = UIButton(type: .custom)
+            button.backgroundColor = .clear
+            button.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            button.addTarget(self, action: #selector(tapped),
+                             for: .touchUpInside)
+            let pan = UIPanGestureRecognizer(
+                target: self, action: #selector(panned(_:)))
+            button.addGestureRecognizer(pan)
+            viewController.view.addSubview(button)
+            button.frame = viewController.view.bounds
+            overlay.rootViewController = viewController
+            window = overlay
+        }
+        window?.frame = frame
+        window?.isHidden = false
+    }
+
+    @objc private func tapped() {
+        guard let manager else { return }
+        window?.isHidden = true
+        CardSwitcher.shared.show(manager: manager)
+    }
+
+    /// Preserve the dock's swipe-to-hide / swipe-to-show gestures,
+    /// which the overlay would otherwise swallow.
+    @objc private func panned(_ gesture: UIPanGestureRecognizer) {
+        guard gesture.state == .ended, let manager,
+              let dockView = Self.dockView(of: manager),
+              let screenWidth = dockView.window?.bounds.width
+        else { return }
+        let translation = gesture.translation(in: nil)
+        let dockCenterX = dockView.convert(
+            dockView.bounds, to: nil).midX
+        let onRightSide = dockCenterX > screenWidth / 2
+        let swipedAway = onRightSide
+            ? translation.x > 40 : translation.x < -40
+        let swipedInward = onRightSide
+            ? translation.x < -40 : translation.x > 40
+        if swipedAway {
+            perform("hideDockToSide", on: manager)
+        } else if swipedInward {
+            perform("showDockFromHidden", on: manager)
+        }
+    }
+
+    private func perform(_ selectorName: String, on object: NSObject) {
+        let selector = NSSelectorFromString(selectorName)
+        if object.responds(to: selector) {
+            _ = object.perform(selector)
+        }
+    }
+
+    /// The dock's SwiftUI hosting view, read via reflection from
+    /// the manager's internal `hostingController` property.
+    private static func dockView(of manager: NSObject) -> UIView? {
+        for child in Mirror(reflecting: manager).children
+        where child.label == "hostingController" {
+            if let controller = child.value as? UIViewController {
+                return controller.view
+            }
+        }
+        return nil
+    }
+}
