@@ -178,28 +178,10 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         let savedOffset = scrollView.contentOffset
         cards.forEach { $0.removeFromSuperview() }
         entries = RunningApps.shared.liveEntries()
-        // Host-side snapshot attempt: if the decorated window
-        // view snapshots non-blank, it is the freshest possible
-        // thumbnail and needs no guest cooperation.
-        for entry in entries {
-            guard let view = entry.view, view.bounds.width > 0,
-                  let snapshot = view.snapshotView(
-                      afterScreenUpdates: false) else { continue }
-            let format = UIGraphicsImageRendererFormat()
-            format.scale = 360 / view.bounds.width
-            let renderer = UIGraphicsImageRenderer(
-                bounds: view.bounds, format: format)
-            let image = renderer.image { _ in
-                snapshot.drawHierarchy(in: view.bounds,
-                                       afterScreenUpdates: false)
-            }
-            if !ThumbnailCapture.isUniformImage(image) {
-                ThumbnailStore.save(image, uuid: entry.uuid)
-            } else if let layerImage = Self.layerContentsImage(
-                in: view) {
-                ThumbnailStore.save(layerImage, uuid: entry.uuid)
-            }
-        }
+        // No host-side snapshot: entry.view snapshots as the
+        // collapsed dock chrome (white + chevron), not the guest
+        // scene. Thumbnails come from guest/system sources only;
+        // otherwise the card falls back to the app icon.
         cards = entries.map { entry in
             let card = SwitcherCardView(entry: entry)
             card.onTap = { [weak self] in self?.switchTo(entry) }
@@ -269,7 +251,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         guard let root = rootViewController?.view,
               let debug = root.viewWithTag(400) as? UILabel
         else { return }
-        var lines = ["诊断 build21 · 运行 \(entries.count)"]
+        var lines = ["诊断 build22 · 运行 \(entries.count)"]
         for entry in entries {
             let thumb = ThumbnailStore.image(uuid: entry.uuid)
             let snapshots = ThumbnailStore
@@ -813,8 +795,15 @@ final class FloatingOrb: NSObject {
 
         // Transparent liquid-glass strip; the window is wider
         // than the strip so the tap target stays comfortable.
-        let glass = Glass.makeStrip()
+        let glass = UIView()
         glass.frame = CGRect(x: 7, y: 0, width: 20, height: 96)
+        glass.backgroundColor = UIColor.darkGray
+            .withAlphaComponent(0.75)
+        glass.layer.cornerRadius = 10
+        glass.layer.masksToBounds = true
+        glass.layer.borderWidth = 0.5
+        glass.layer.borderColor = UIColor.white
+            .withAlphaComponent(0.35).cgColor
         viewController.view.addSubview(glass)
 
         let button = UIButton(type: .custom)
