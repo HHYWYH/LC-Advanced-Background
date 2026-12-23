@@ -146,7 +146,9 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
              #selector(backgroundTapped)),
         ]
         for (index, action) in actions.enumerated() {
-            let glass = Glass.makeView(cornerRadius: 28)
+            // Pure transparent: no glass plate, icon+label only.
+            let glass = UIView()
+            glass.backgroundColor = .clear
             glass.tag = 300 + index
             root.addSubview(glass)
             let button = UIButton(type: .system)
@@ -167,7 +169,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             button.configuration = config
             button.addTarget(self, action: action.3,
                              for: .touchUpInside)
-            glass.contentView.addSubview(button)
+            glass.addSubview(button)
         }
     }
 
@@ -247,6 +249,8 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                     image = nil
                 }
                 if let image,
+                   layer.bounds.width > view.bounds.width * 0.7,
+                   image.size.width >= 200,
                    !ThumbnailCapture.isUniformImage(image) {
                     let area = image.size.width * image.size.height
                     if area > bestArea {
@@ -265,7 +269,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         guard let root = rootViewController?.view,
               let debug = root.viewWithTag(400) as? UILabel
         else { return }
-        var lines = ["诊断 build19 · 运行 \(entries.count)"]
+        var lines = ["诊断 build20 · 运行 \(entries.count)"]
         for entry in entries {
             let thumb = ThumbnailStore.image(uuid: entry.uuid)
             let snapshots = ThumbnailStore
@@ -427,7 +431,28 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
 
     /// Terminate the guest via its window controller's official
     /// close path (same as the window bar's ✕ button).
+    private var coverWindow: UIWindow?
+
+    private func showCover() {
+        guard coverWindow == nil,
+              let scene = UIApplication.shared.connectedScenes
+                .compactMap({ $0 as? UIWindowScene }).first
+        else { return }
+        let cover = UIWindow(windowScene: scene)
+        cover.windowLevel = .alert - 1
+        cover.backgroundColor = .black
+        cover.rootViewController = UIViewController()
+        cover.isHidden = false
+        coverWindow = cover
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            [weak self] in
+            self?.coverWindow?.isHidden = true
+            self?.coverWindow = nil
+        }
+    }
+
     private func terminate(_ entry: RunningAppEntry) {
+        showCover()
         guard let view = entry.view else { return }
         let delegateSelector = NSSelectorFromString("_viewDelegate")
         if view.responds(to: delegateSelector),
@@ -770,11 +795,11 @@ final class FloatingOrb: NSObject {
         // Transparent liquid-glass strip; the window is wider
         // than the strip so the tap target stays comfortable.
         let glass = Glass.makeStrip()
-        glass.frame = CGRect(x: 9, y: 0, width: 12, height: 96)
+        glass.frame = CGRect(x: 7, y: 0, width: 20, height: 96)
         viewController.view.addSubview(glass)
 
         let button = UIButton(type: .custom)
-        button.frame = CGRect(x: 0, y: 0, width: 30, height: 96)
+        button.frame = CGRect(x: 0, y: 0, width: 34, height: 96)
         button.addTarget(self, action: #selector(tapped),
                          for: .touchUpInside)
         button.addGestureRecognizer(UIPanGestureRecognizer(
@@ -790,10 +815,11 @@ final class FloatingOrb: NSObject {
         let screen = scene.coordinateSpace.bounds
         let onRight = defaults.object(forKey: sideKey) as? Bool ?? true
         let yRatio = defaults.object(forKey: yKey) as? Double ?? 0.55
-        let x = onRight ? screen.width - 30 : 0
+        // Tucked into the edge: only part of the strip shows.
+        let x = onRight ? screen.width - 20 : -14
         let y = min(max(screen.height * CGFloat(yRatio) - 48, 80),
                     screen.height - 180)
-        window.frame = CGRect(x: x, y: y, width: 30, height: 96)
+        window.frame = CGRect(x: x, y: y, width: 34, height: 96)
     }
 
     @objc private func tapped() {
