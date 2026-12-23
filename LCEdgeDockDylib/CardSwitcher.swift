@@ -269,7 +269,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         guard let root = rootViewController?.view,
               let debug = root.viewWithTag(400) as? UILabel
         else { return }
-        var lines = ["诊断 build20 · 运行 \(entries.count)"]
+        var lines = ["诊断 build21 · 运行 \(entries.count)"]
         for entry in entries {
             let thumb = ThumbnailStore.image(uuid: entry.uuid)
             let snapshots = ThumbnailStore
@@ -452,7 +452,6 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     }
 
     private func terminate(_ entry: RunningAppEntry) {
-        showCover()
         guard let view = entry.view else { return }
         let delegateSelector = NSSelectorFromString("_viewDelegate")
         if view.responds(to: delegateSelector),
@@ -470,14 +469,34 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                 // expects the view in its hierarchy). Alpha 0
                 // keeps cleanup intact; the curl then animates
                 // an invisible view.
+                // Detach for the clean no-curl effect, then do
+                // the registry cleanup ourselves: detaching
+                // alone left the app un-relaunchable because
+                // the manager kept its running entry.
+                let superview = view.superview
                 CATransaction.begin()
                 CATransaction.setDisableActions(true)
                 if let vc = controller as? UIViewController {
                     vc.view.alpha = 0
+                    vc.view.removeFromSuperview()
                 }
                 view.alpha = 0
+                view.removeFromSuperview()
                 CATransaction.commit()
                 _ = controller.perform(closeSelector)
+                if let manager {
+                    let sel = NSSelectorFromString(
+                        "removeRunningApp:")
+                    if manager.responds(to: sel) {
+                        _ = manager.perform(sel, with: entry.uuid)
+                    }
+                }
+                // Put the (now terminated) view back hidden so
+                // any later official cleanup finds its hierarchy.
+                if let superview {
+                    view.isHidden = true
+                    superview.addSubview(view)
+                }
                 return
             }
         }
@@ -815,8 +834,7 @@ final class FloatingOrb: NSObject {
         let screen = scene.coordinateSpace.bounds
         let onRight = defaults.object(forKey: sideKey) as? Bool ?? true
         let yRatio = defaults.object(forKey: yKey) as? Double ?? 0.55
-        // Tucked into the edge: only part of the strip shows.
-        let x = onRight ? screen.width - 20 : -14
+        let x = onRight ? screen.width - 34 : 0
         let y = min(max(screen.height * CGFloat(yRatio) - 48, 80),
                     screen.height - 180)
         window.frame = CGRect(x: x, y: y, width: 34, height: 96)

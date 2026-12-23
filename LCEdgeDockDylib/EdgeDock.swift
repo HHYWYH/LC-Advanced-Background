@@ -45,7 +45,14 @@ public func lcEdgeDockStart() {
         if isGuest {
             // Multitask guest: snapshot our own window for the
             // host-side card switcher, nothing else.
-            ThumbnailCapture.shared.start()
+            // One-time purge of bad cached thumbnails (build 19
+        // cached a chevron icon as the card image).
+        let purgeKey = "LCAdvancedBackground.thumbPurge21"
+        if !UserDefaults.standard.bool(forKey: purgeKey) {
+            ThumbnailStore.purgeAll()
+            UserDefaults.standard.set(true, forKey: purgeKey)
+        }
+        ThumbnailCapture.shared.start()
         } else {
             EdgeDockAutoCollapse.shared.start()
         }

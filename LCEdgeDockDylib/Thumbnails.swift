@@ -210,6 +210,17 @@ enum ThumbnailStore {
         }
     }
 
+    static func purgeAll() {
+        for directory in directories() {
+            let files = (try? FileManager.default
+                .contentsOfDirectory(atPath: directory.path)) ?? []
+            for file in files where file.hasSuffix(".jpg") {
+                try? FileManager.default.removeItem(
+                    at: directory.appendingPathComponent(file))
+            }
+        }
+    }
+
     static func save(_ image: UIImage, uuid: String) {
         guard let data = image.jpegData(compressionQuality: 0.65)
         else { return }
@@ -483,8 +494,13 @@ enum Glass {
     /// the bottom buttons.
     static func makeStrip() -> UIVisualEffectView {
         // Capsule corners on a tall thin strip distort it;
-        // a small fixed radius keeps the strip shape.
-        makeGlassView(capsule: false)
+        // a small fixed radius keeps the strip shape. Dark
+        // tint so it stays visible on light backgrounds.
+        let view = makeGlassView(capsule: false)
+        view.contentView.backgroundColor = UIColor.black
+            .withAlphaComponent(0.35)
+        view.overrideUserInterfaceStyle = .dark
+        return view
     }
 
     private static func makeGlassView(capsule: Bool = true)
