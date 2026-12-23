@@ -523,3 +523,11 @@ LC 之外想要近似的全局入口，可选的系统级近似方案（与侧�
 3. **控制中心控件 / 操作按钮 / 背面轻点 + 快捷指令**：一键召唤类入口，无常驻形态。
 4. **逐个应用重签注入 dylib**：侧边条可进被重签的侧载应用，但进不了 App Store 应用，且每个应用都要单独处理。
 5. 真正的全局侧边条需要越狱级能力（SpringBoard 注入或等价的私有权限链），不在本插件范围内，也不建议把产品建在 0-day 逃逸之上。
+
+## 附录 E：需求变更（2026-12-23）
+
+John 真机实测后撤销原三态侧边条需求：普通模式下探针把手未显示，且官方多任务模式已基本够用。新需求只有一个：打开多任务应用后，官方侧栏（Dock）与顶栏（窗口栏）自动收起为图 2 状态（仅蓝色展开按钮），而非图 1 的展开状态。
+
+核查结论：官方设置无法实现。`MultitaskDockManager.isCollapsed` 默认 `false` 且不持久化，设置页只有 Dock 宽度、隐藏已收起的 Dock、窗口栏位置、以最大化启动等项，没有「启动时收起」；上游 issue #1785 正是请求此功能。顶栏隐藏逻辑为 `hideWindowBar = isCollapsed && isMaximized`（DecoratedAppSceneViewController），即 Dock 一收起、窗口最大化时顶栏自动消失。
+
+因此不需要复刻官方侧栏：插件改为仅在 LC 本体进程运行，预置 `isCollapsed = true`，并 hook `addRunningApp:appUUID:view:` 在每个多任务窗口创建时重新收起 + `notifyDockCollapseChanged`。用户手动展开不受影响，下次打开新应用再自动收起。v0.2 起按此实现，Phase 0 探针（把手/诊断面板）移除。
