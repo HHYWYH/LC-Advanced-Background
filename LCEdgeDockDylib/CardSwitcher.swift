@@ -231,7 +231,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         guard let root = rootViewController?.view,
               let debug = root.viewWithTag(400) as? UILabel
         else { return }
-        var lines = ["诊断 build16 · 运行 \(entries.count)"]
+        var lines = ["诊断 build17 · 运行 \(entries.count)"]
         for entry in entries {
             let thumb = ThumbnailStore.image(uuid: entry.uuid)
             lines.append(
@@ -398,6 +398,19 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                .takeUnretainedValue() as? NSObject {
             let closeSelector = NSSelectorFromString("closeWindow")
             if controller.responds(to: closeSelector) {
+                // Official exit runs a CurlUp transition on the
+                // decorated window view. Detach that view (and
+                // the scene view) first so there is nothing on
+                // screen to curl, and disable implicit actions.
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                if let vc = controller as? UIViewController {
+                    vc.view.alpha = 0
+                    vc.view.removeFromSuperview()
+                }
+                view.alpha = 0
+                view.removeFromSuperview()
+                CATransaction.commit()
                 _ = controller.perform(closeSelector)
                 return
             }

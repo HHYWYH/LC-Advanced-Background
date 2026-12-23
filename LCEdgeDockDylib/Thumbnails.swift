@@ -98,6 +98,49 @@ enum ThumbnailStore {
                 }
             }
         }
+        return systemSnapshot(uuid: uuid)
+    }
+
+    /// UIKit's own app-switcher snapshot, written into the
+    /// guest container (Library/Caches/Snapshots or SplashBoard)
+    /// when the app backgrounds. The host can read the guest
+    /// container directly, no guest cooperation needed.
+    static func systemSnapshot(uuid: String) -> UIImage? {
+        guard let group = appGroupPath() else { return nil }
+        let bases = [
+            "LiveContainer/Data/Application/\(uuid.uppercased())",
+            "LiveContainer/Data/\(uuid.uppercased())",
+        ]
+        var candidates: [(Date, URL)] = []
+        for base in bases {
+            for sub in ["Library/Caches/Snapshots",
+                        "Library/SplashBoard",
+                        "Library/Caches/SplashBoard"] {
+                let dir = group.appendingPathComponent(
+                    "\(base)/\(sub)", isDirectory: true)
+                guard let enumerator = FileManager.default
+                    .enumerator(at: dir,
+                                includingPropertiesForKeys:
+                                    [.contentModificationDateKey])
+                else { continue }
+                for case let url as URL in enumerator {
+                    let ext = url.pathExtension.lowercased()
+                    guard ["png", "jpg", "jpeg", "ktx"]
+                        .contains(ext) else { continue }
+                    let date = (try? url.resourceValues(
+                        forKeys: [.contentModificationDateKey]))?
+                        .contentModificationDate ?? .distantPast
+                    candidates.append((date, url))
+                }
+            }
+        }
+        for (_, url) in candidates.sorted(by: { $0.0 > $1.0 }) {
+            if let data = try? Data(contentsOf: url),
+               let image = UIImage(data: data),
+               !ThumbnailCapture.isUniformImage(image) {
+                return image
+            }
+        }
         return nil
     }
 
