@@ -13,6 +13,21 @@ import UIKit
 
 enum ThumbnailStore {
     static func directory() -> URL? {
+        // Guest: derive from our own container path, which is
+        // .../LiveContainer/Data/Application/<uuid> (or
+        // .../Containers/<uuid> under the same LiveContainer
+        // folder). This avoids app-group resolution differences
+        // between host and guest processes.
+        let env = ProcessInfo.processInfo.environment
+        for key in ["LP_HOME_PATH", "HOME"] {
+            guard let value = env[key] else { continue }
+            let components = value.split(separator: "/").map(String.init)
+            if let index = components.lastIndex(of: "LiveContainer") {
+                let base = "/" + components[...index].joined(separator: "/")
+                return URL(fileURLWithPath: base).appendingPathComponent(
+                    "LCAdvancedBackground/thumbs", isDirectory: true)
+            }
+        }
         guard let group = appGroupPath() else { return nil }
         return group.appendingPathComponent(
             "LiveContainer/LCAdvancedBackground/thumbs", isDirectory: true)
@@ -114,8 +129,10 @@ final class ThumbnailCapture: NSObject {
     }
 
     func capture() {
+        // No applicationState gate: a multitask guest's scene
+        // state does not reliably read .active, and every guest
+        // writing its own slot is exactly what we want.
         guard let uuid,
-              UIApplication.shared.applicationState == .active,
               let window = UIApplication.shared.connectedScenes
                 .compactMap({ $0 as? UIWindowScene })
                 .flatMap({ $0.windows })
@@ -135,13 +152,35 @@ final class ThumbnailCapture: NSObject {
             window.drawHierarchy(in: window.bounds,
                                  afterScreenUpdates: false)
         }
-        guard let data = image.jpegData(compressionQuality: 0.65)
+        guard !Self.isUniform(image),
+              let data = image.jpegData(compressionQuality: 0.65)
         else { return }
         try? FileManager.default.createDirectory(
             at: directory, withIntermediateDirectories: true)
         try? data.write(
             to: directory.appendingPathComponent("\(uuid).jpg"),
             options: [.atomic])
+    }
+
+    private static func isUniform(_ image: UIImage) -> Bool {
+        let side = 8
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        guard let context = CGContext(
+            data: &pixels, width: side, height: side,
+            bitsPerComponent: 8, bytesPerRow: side * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let cgImage = image.cgImage else { return true }
+        context.draw(cgImage, in: CGRect(x: 0, y: 0,
+                                         width: side, height: side))
+        var minValue = 255, maxValue = 0
+        for index in stride(from: 0, to: pixels.count, by: 4) {
+            let luminance = (Int(pixels[index])
+                + Int(pixels[index + 1]) + Int(pixels[index + 2])) / 3
+            minValue = min(minValue, luminance)
+            maxValue = max(maxValue, luminance)
+        }
+        return maxValue - minValue < 10
     }
 
     /// The guest's data UUID appears in its container paths.
@@ -247,13 +286,38 @@ enum Glass {
         // Real Liquid Glass on iOS 26+, resolved at runtime so the
         // build SDK does not need to know the class; blur fallback.
         let effect = glassEffect()
-            ?? UIBlurEffect(style: .systemUltraThinMaterialDark)
+            ?? UIBlurEffect(style: .systemUltraThinMaterial)
         let view = UIVisualEffectView(effect: effect)
         view.layer.cornerRadius = cornerRadius
         view.layer.masksToBounds = true
         view.layer.borderWidth = 0.5
         view.layer.borderColor = UIColor.white
             .withAlphaComponent(0.22).cgColor
+        return view
+    }
+
+    /// Transparent liquid-glass strip: light adaptive blur, a
+    /// bright rim and a soft shadow, so it reads as glass over
+    /// both light and dark app content.
+    static func makeStrip() -> UIVisualEffectView {
+        let view = UIVisualEffectView(
+            effect: glassEffect()
+                ?? UIBlurEffect(style: .systemUltraThinMaterial))
+        view.layer.cornerRadius = 6
+        view.layer.masksToBounds = true
+        view.layer.borderWidth = 0.8
+        view.layer.borderColor = UIColor.white
+            .withAlphaComponent(0.65).cgColor
+        view.backgroundColor = UIColor.white.withAlphaComponent(0.14)
+        let highlight = CAGradientLayer()
+        highlight.colors = [
+            UIColor.white.withAlphaComponent(0.45).cgColor,
+            UIColor.white.withAlphaComponent(0.05).cgColor,
+        ]
+        highlight.startPoint = CGPoint(x: 0, y: 0)
+        highlight.endPoint = CGPoint(x: 1, y: 0)
+        highlight.frame = CGRect(x: 0, y: 0, width: 12, height: 96)
+        view.layer.addSublayer(highlight)
         return view
     }
 

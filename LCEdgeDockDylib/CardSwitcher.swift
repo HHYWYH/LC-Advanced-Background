@@ -15,7 +15,6 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     private var scrollView: UIScrollView?
     private var headerIcon: UIImageView?
     private var headerLabel: UILabel?
-    private var bottomBar: UIVisualEffectView?
     private var cards: [SwitcherCardView] = []
     private var entries: [RunningAppEntry] = []
 
@@ -115,19 +114,20 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         scrollTap.delegate = self
         scrollView.addGestureRecognizer(scrollTap)
 
-        // Bottom liquid-glass action bar: icon + label, thumb reach.
-        let bar = Glass.makeView(cornerRadius: 32)
-        root.addSubview(bar)
-        bottomBar = bar
+        // Bottom actions: three independent liquid-glass buttons
+        // (minimize / clear / collapse), thumb reach.
         let actions: [(String, String, UIColor, Selector)] = [
             ("arrow.down.right.and.arrow.up.left", "最小化", .white,
              #selector(minimizeAllTapped)),
-            ("chevron.down", "收起", .white,
-             #selector(backgroundTapped)),
             ("trash", "清理", .systemRed,
              #selector(clearAllTapped)),
+            ("chevron.down", "收起", .white,
+             #selector(backgroundTapped)),
         ]
         for (index, action) in actions.enumerated() {
+            let glass = Glass.makeView(cornerRadius: 28)
+            glass.tag = 300 + index
+            root.addSubview(glass)
             let button = UIButton(type: .system)
             button.tag = 200 + index
             var config = UIButton.Configuration.plain()
@@ -146,7 +146,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             button.configuration = config
             button.addTarget(self, action: action.3,
                              for: .touchUpInside)
-            bar.contentView.addSubview(button)
+            glass.contentView.addSubview(button)
         }
     }
 
@@ -158,6 +158,9 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             let card = SwitcherCardView(entry: entry)
             card.onTap = { [weak self] in self?.switchTo(entry) }
             card.onClose = { [weak self] in self?.close(entry) }
+            card.onPanEnded = { [weak self] in
+                self?.updateScrollEffects()
+            }
             scrollView.addSubview(card)
             return card
         }
@@ -179,20 +182,21 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         guard let root = rootViewController?.view,
               let scrollView else { return }
         let size = cardSize
-        let spacing: CGFloat = 16
+        // Stacked like the iOS switcher: cards overlap, the
+        // centered one sits exactly in the middle on top.
+        let stride = size.width * 0.64
         let sideInset = (bounds.width - size.width) / 2
         let scrollY = (bounds.height - size.height) / 2 - 24
         scrollView.frame = CGRect(
             x: 0, y: scrollY, width: bounds.width, height: size.height)
         for (index, card) in cards.enumerated() {
             card.frame = CGRect(
-                x: sideInset + CGFloat(index) * (size.width + spacing),
+                x: sideInset + CGFloat(index) * stride,
                 y: 0, width: size.width, height: size.height)
         }
         scrollView.contentSize = CGSize(
-            width: sideInset * 2
-                + CGFloat(cards.count) * size.width
-                + CGFloat(max(cards.count - 1, 0)) * spacing,
+            width: sideInset * 2 + size.width
+                + CGFloat(max(cards.count - 1, 0)) * stride,
             height: size.height)
 
         let headerY = scrollY - 52
@@ -206,17 +210,19 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             x: (bounds.width - headerWidth) / 2 + 38, y: headerY,
             width: labelWidth, height: 28)
 
-        let barWidth: CGFloat = 252
-        let barHeight: CGFloat = 64
-        bottomBar?.frame = CGRect(
-            x: (bounds.width - barWidth) / 2,
-            y: bounds.height - root.safeAreaInsets.bottom
-                - barHeight - 14,
-            width: barWidth, height: barHeight)
+        let buttonWidth: CGFloat = 88
+        let buttonHeight: CGFloat = 56
+        let gap: CGFloat = 14
+        let totalWidth = buttonWidth * 3 + gap * 2
+        let barY = bounds.height - root.safeAreaInsets.bottom
+            - buttonHeight - 14
         for index in 0..<3 {
-            bottomBar?.contentView.viewWithTag(200 + index)?.frame =
-                CGRect(x: CGFloat(index) * barWidth / 3, y: 4,
-                       width: barWidth / 3, height: barHeight - 8)
+            let x = (bounds.width - totalWidth) / 2
+                + CGFloat(index) * (buttonWidth + gap)
+            root.viewWithTag(300 + index)?.frame = CGRect(
+                x: x, y: barY, width: buttonWidth, height: buttonHeight)
+            root.viewWithTag(200 + index)?.frame = CGRect(
+                x: 0, y: 0, width: buttonWidth, height: buttonHeight)
         }
     }
 
@@ -234,11 +240,12 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         var nearestDistance = CGFloat.greatestFiniteMagnitude
         for (index, card) in cards.enumerated() {
             let distance = abs(card.center.x - centerX)
-            let progress = min(distance / (card.frame.width + 16), 1)
-            let scale = 1 - progress * 0.08
-            card.innerView.transform = CGAffineTransform(
+            let progress = min(distance / (card.frame.width * 0.64), 1)
+            let scale = 1 - progress * 0.07
+            card.transform = CGAffineTransform(
                 scaleX: scale, y: scale)
-            card.innerView.alpha = 1 - progress * 0.45
+            card.alpha = 1 - progress * 0.35
+            card.layer.zPosition = 100 - progress * 10
             if distance < nearestDistance {
                 nearestDistance = distance
                 nearestIndex = index
@@ -262,7 +269,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         withVelocity velocity: CGPoint,
         targetContentOffset: UnsafeMutablePointer<CGPoint>) {
         guard let card = cards.first else { return }
-        let stride = card.frame.width + 16
+        let stride = card.frame.width * 0.64
         let sideInset = (scrollView.bounds.width - card.frame.width) / 2
         let proposed = targetContentOffset.pointee.x + sideInset
         let index = max(0, min(cards.count - 1,
@@ -383,6 +390,7 @@ private final class SwitcherViewController: UIViewController {
 final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
     var onTap: (() -> Void)?
     var onClose: (() -> Void)?
+    var onPanEnded: (() -> Void)?
     let innerView = UIView()
 
     private let entry: RunningAppEntry
@@ -495,6 +503,8 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
                     initialSpringVelocity: 0) {
                     self.transform = .identity
                     self.alpha = 1
+                } completion: { _ in
+                    self.onPanEnded?()
                 }
             }
         default:
@@ -532,7 +542,6 @@ final class FloatingOrb: NSObject {
     static let shared = FloatingOrb()
 
     private var window: UIWindow?
-    private var badgeLabel: UILabel?
     private var timer: Timer?
     private weak var manager: NSObject?
     private let defaults = UserDefaults.standard
@@ -573,7 +582,6 @@ final class FloatingOrb: NSObject {
         if window == nil {
             buildWindow(scene: scene)
         }
-        badgeLabel?.text = "\(entries.count)"
         positionWindow(in: scene)
         window?.isHidden = false
     }
@@ -585,22 +593,11 @@ final class FloatingOrb: NSObject {
         let viewController = UIViewController()
         viewController.view.backgroundColor = .clear
 
-        // Visible glass strip; the window is wider than the strip
-        // so the tap target stays comfortable.
-        let glass = Glass.makeView(cornerRadius: 6)
+        // Transparent liquid-glass strip; the window is wider
+        // than the strip so the tap target stays comfortable.
+        let glass = Glass.makeStrip()
         glass.frame = CGRect(x: 9, y: 0, width: 12, height: 96)
         viewController.view.addSubview(glass)
-
-        let badge = UILabel()
-        badge.textColor = .white
-        badge.font = .systemFont(ofSize: 10, weight: .bold)
-        badge.textAlignment = .center
-        badge.backgroundColor = .systemBlue
-        badge.layer.cornerRadius = 8
-        badge.layer.masksToBounds = true
-        badge.frame = CGRect(x: 7, y: -6, width: 16, height: 16)
-        viewController.view.addSubview(badge)
-        badgeLabel = badge
 
         let button = UIButton(type: .custom)
         button.frame = CGRect(x: 0, y: 0, width: 30, height: 96)

@@ -1,7 +1,7 @@
-# LCEdgeDock: dylib only (auto-collapse official multitask dock).
+# LC高级后台 (LCAdvancedBackground): dylib only.
 # Bump MARKETING_VERSION / CURRENT_PROJECT_VERSION to trigger a build
 # (the workflow filters on this file and is pushed last).
-name: LCEdgeDock
+name: LCAdvancedBackground
 options:
   bundleIdPrefix: com.john
   deploymentTarget:
@@ -10,10 +10,10 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.4"
-    CURRENT_PROJECT_VERSION: "10"
+    MARKETING_VERSION: "0.5"
+    CURRENT_PROJECT_VERSION: "11"
 targets:
-  LCEdgeDockDylib:
+  LCAdvancedBackgroundDylib:
     type: library.dynamic
     platform: iOS
     deploymentTarget: "16.0"
@@ -21,19 +21,19 @@ targets:
       - path: LCEdgeDockDylib
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.john.lcedgedock.dylib
-        PRODUCT_NAME: LCEdgeDock
-        PRODUCT_MODULE_NAME: LCEdgeDockDylib
+        PRODUCT_BUNDLE_IDENTIFIER: com.john.lcadvancedbackground.dylib
+        PRODUCT_NAME: LCAdvancedBackground
+        PRODUCT_MODULE_NAME: LCAdvancedBackgroundDylib
         EXECUTABLE_PREFIX: ""
         MACH_O_TYPE: mh_dylib
         GENERATE_INFOPLIST_FILE: "YES"
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGN_STYLE: Automatic
 schemes:
-  LCEdgeDock:
+  LCAdvancedBackground:
     build:
       targets:
-        LCEdgeDockDylib: all
+        LCAdvancedBackgroundDylib: all
     run:
       config: Debug
     archive:

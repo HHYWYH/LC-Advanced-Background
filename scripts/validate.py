@@ -26,8 +26,9 @@ for rel in required:
         errors.append(f"missing file: {rel}")
 
 project = (ROOT / "project.yml").read_text(encoding="utf-8")
-for needle in ["LCEdgeDockDylib", "library.dynamic", "PRODUCT_NAME: LCEdgeDock",
-               "PRODUCT_MODULE_NAME: LCEdgeDockDylib"]:
+for needle in ["LCAdvancedBackgroundDylib", "library.dynamic",
+               "PRODUCT_NAME: LCAdvancedBackground",
+               "PRODUCT_MODULE_NAME: LCAdvancedBackgroundDylib"]:
     if needle not in project:
         errors.append(f"project.yml missing: {needle}")
 
