@@ -428,7 +428,7 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
         })
     }
 
-    func gestureRecognizerShouldBegin(
+    override func gestureRecognizerShouldBegin(
         _ gestureRecognizer: UIGestureRecognizer) -> Bool {
         guard let pan = gestureRecognizer as? UIPanGestureRecognizer
         else { return true }
