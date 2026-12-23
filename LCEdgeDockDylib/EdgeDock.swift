@@ -27,7 +27,16 @@ import UIKit
 @_cdecl("LCEdgeDockStart")
 public func lcEdgeDockStart() {
     DispatchQueue.main.async {
-        if ProcessInfo.processInfo.environment["LP_HOME_PATH"] != nil {
+        let env = ProcessInfo.processInfo.environment
+        let home = env["HOME"] ?? ""
+        // Guest signals: LiveProcess env, tweak-loader env, or a
+        // container HOME (Data/Application/<uuid>). LP_HOME_PATH
+        // alone proved unreliable (diagnostics: no guest status).
+        let isGuest = env["LP_HOME_PATH"] != nil
+            || env["LC_GLOBAL_TWEAKS_FOLDER"] != nil
+            || home.contains("/Data/Application/")
+            || home.contains("/Containers/")
+        if isGuest {
             // Multitask guest: snapshot our own window for the
             // host-side card switcher, nothing else.
             ThumbnailCapture.shared.start()

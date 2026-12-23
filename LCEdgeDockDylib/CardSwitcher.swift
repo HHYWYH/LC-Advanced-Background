@@ -231,7 +231,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         guard let root = rootViewController?.view,
               let debug = root.viewWithTag(400) as? UILabel
         else { return }
-        var lines = ["诊断 build14 · 运行 \(entries.count)"]
+        var lines = ["诊断 build15 · 运行 \(entries.count)"]
         for entry in entries {
             let thumb = ThumbnailStore.image(uuid: entry.uuid)
             lines.append(

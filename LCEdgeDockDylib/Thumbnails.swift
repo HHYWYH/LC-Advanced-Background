@@ -82,7 +82,13 @@ enum ThumbnailStore {
     }
 
     static func image(uuid: String) -> UIImage? {
-        for directory in directories() {
+        var candidates = directories()
+        if let group = appGroupPath() {
+            candidates.append(group.appendingPathComponent(
+                "LiveContainer/Data/Application/\(uuid.uppercased())"
+                + "/Documents", isDirectory: true))
+        }
+        for directory in candidates {
             for name in [uuid.uppercased(), uuid.lowercased()] {
                 let url = directory
                     .appendingPathComponent("\(name).jpg")
@@ -96,7 +102,16 @@ enum ThumbnailStore {
     }
 
     static func status(uuid: String) -> String? {
-        for directory in directories() {
+        var candidates = directories()
+        if let group = appGroupPath() {
+            candidates.append(group.appendingPathComponent(
+                "LiveContainer/Data/Application/\(uuid.uppercased())"
+                + "/Documents", isDirectory: true))
+            candidates.append(group.appendingPathComponent(
+                "LiveContainer/Data/\(uuid.uppercased())/Documents",
+                isDirectory: true))
+        }
+        for directory in candidates {
             let url = directory.appendingPathComponent(
                 "\(uuid.uppercased()).status.txt")
             if let text = try? String(contentsOf: url,
@@ -108,7 +123,13 @@ enum ThumbnailStore {
     }
 
     static func writeStatus(_ text: String, uuid: String) {
-        for directory in directories() {
+        var targets = directories()
+        if let home = ProcessInfo.processInfo.environment["HOME"] {
+            targets.append(URL(fileURLWithPath: home)
+                .appendingPathComponent("Documents",
+                                        isDirectory: true))
+        }
+        for directory in targets {
             try? FileManager.default.createDirectory(
                 at: directory, withIntermediateDirectories: true)
             try? text.write(
@@ -121,7 +142,13 @@ enum ThumbnailStore {
     static func save(_ image: UIImage, uuid: String) {
         guard let data = image.jpegData(compressionQuality: 0.65)
         else { return }
-        for directory in directories() {
+        var targets = directories()
+        if let home = ProcessInfo.processInfo.environment["HOME"] {
+            targets.append(URL(fileURLWithPath: home)
+                .appendingPathComponent("Documents",
+                                        isDirectory: true))
+        }
+        for directory in targets {
             try? FileManager.default.createDirectory(
                 at: directory, withIntermediateDirectories: true)
             try? data.write(
