@@ -1,0 +1,71 @@
+name: Build unsigned dylib
+
+on:
+  push:
+    branches: [main]
+    paths: [project.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build (Release, unsigned)
+        run: |
+          xcodebuild \
+            -project LCEdgeDock.xcodeproj \
+            -scheme LCEdgeDock \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build
+
+      - name: Package unsigned dylib
+        run: |
+          DYLIB_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name 'LCEdgeDock.dylib' | head -n 1)
+          if [ -z "$DYLIB_PATH" ]; then
+            echo "LCEdgeDock.dylib not found in build products" >&2
+            find build/Build/Products/Release-iphoneos -maxdepth 1 | head -n 50 >&2
+            exit 1
+          fi
+          cp "$DYLIB_PATH" LCEdgeDock.dylib
+          ls -lh LCEdgeDock.dylib
+
+      - name: Upload dylib
+        uses: actions/upload-artifact@v4
+        with:
+          name: LCEdgeDock-dylib
+          path: LCEdgeDock.dylib
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION=$(grep -E '^[[:space:]]*MARKETING_VERSION:' project.yml | head -n 1 | sed -E 's/.*:[[:space:]]*"?([^"[:space:]]+)"?.*/\1/')
+          if [ -z "$VERSION" ]; then
+            echo "Could not extract MARKETING_VERSION from project.yml" >&2
+            exit 1
+          fi
+          TAG="v${VERSION}"
+          TITLE="LC 侧边坞 v${VERSION}"
+          echo "Publishing release $TAG"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" LCEdgeDock.dylib --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes "Phase 0 技术验证探针"
+          else
+            gh release create "$TAG" LCEdgeDock.dylib --title "$TITLE" --notes "Phase 0 技术验证探针"
+          fi
