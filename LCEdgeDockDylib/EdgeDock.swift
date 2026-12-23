@@ -68,13 +68,14 @@ final class RunningApps {
     }
 }
 
-final class EdgeDockAutoCollapse {
+final class EdgeDockAutoCollapse: NSObject {
     static let shared = EdgeDockAutoCollapse()
 
     private var started = false
     private var manager: NSObject?
+    private var suppressCollapseObservation = false
 
-    private init() {}
+    private override init() { super.init() }
 
     func start() {
         guard !started, Self.isHostProcess() else { return }
@@ -83,6 +84,34 @@ final class EdgeDockAutoCollapse {
         self.manager = manager
         Self.collapse(manager)
         Self.installHooks(on: type(of: manager))
+        // The blue button's tap handler is SwiftUI code calling
+        // toggleDockCollapse() through Swift vtable dispatch, which
+        // bypasses the ObjC swizzle above. KVO on the @objc
+        // isCollapsed property catches the expansion regardless of
+        // how it was triggered.
+        manager.addObserver(self, forKeyPath: "isCollapsed",
+                            options: [.new], context: nil)
+    }
+
+    override func observeValue(forKeyPath keyPath: String?,
+                               of object: Any?,
+                               change: [NSKeyValueChangeKey: Any]?,
+                               context: UnsafeMutableRawPointer?) {
+        guard keyPath == "isCollapsed",
+              let manager = object as? NSObject,
+              !suppressCollapseObservation,
+              (change?[.newKey] as? Bool) == false,
+              !RunningApps.shared.liveEntries().isEmpty else { return }
+        // User asked to expand: keep the dock collapsed and show
+        // the card switcher instead. Setting it back synchronously
+        // means the dock never actually expands.
+        suppressCollapseObservation = true
+        manager.setValue(true, forKey: "isCollapsed")
+        suppressCollapseObservation = false
+        Self.notify(manager)
+        DispatchQueue.main.async {
+            CardSwitcher.shared.show(manager: manager)
+        }
     }
 
     /// Host process only: classic guests share the host bundle ID
