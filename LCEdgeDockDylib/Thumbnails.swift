@@ -105,19 +105,43 @@ enum ThumbnailStore {
     /// guest container (Library/Caches/Snapshots or SplashBoard)
     /// when the app backgrounds. The host can read the guest
     /// container directly, no guest cooperation needed.
-    static func systemSnapshot(uuid: String) -> UIImage? {
-        guard let group = appGroupPath() else { return nil }
-        let bases = [
-            "LiveContainer/Data/Application/\(uuid.uppercased())",
-            "LiveContainer/Data/\(uuid.uppercased())",
-        ]
+    /// Guest container roots LiveContainer itself searches for a
+    /// container UUID (app-group, Containers and Documents
+    /// variants); snapshots may live under any of them.
+    static func guestContainerRoots(uuid: String) -> [URL] {
+        var roots: [URL] = []
+        if let group = appGroupPath() {
+            for base in [
+                "LiveContainer/Data/Application/\(uuid.uppercased())",
+                "LiveContainer/Data/\(uuid.uppercased())",
+                "LiveContainer/Containers/\(uuid.uppercased())",
+                "Containers/\(uuid.uppercased())",
+            ] {
+                roots.append(group.appendingPathComponent(
+                    base, isDirectory: true))
+            }
+        }
+        if let home = ProcessInfo.processInfo.environment["HOME"] {
+            roots.append(URL(fileURLWithPath: home)
+                .appendingPathComponent(
+                    "Documents/Data/Application/\(uuid.uppercased())",
+                    isDirectory: true))
+        }
+        var seen = Set<String>()
+        return roots.filter { seen.insert($0.path).inserted }
+    }
+
+    /// Snapshot image files found under the guest container,
+    /// newest first; also feeds the diagnostics strip so a
+    /// screenshot shows whether any snapshot exists at all.
+    static func systemSnapshotCandidates(uuid: String) -> [URL] {
         var candidates: [(Date, URL)] = []
-        for base in bases {
+        for root in guestContainerRoots(uuid: uuid) {
             for sub in ["Library/Caches/Snapshots",
                         "Library/SplashBoard",
                         "Library/Caches/SplashBoard"] {
-                let dir = group.appendingPathComponent(
-                    "\(base)/\(sub)", isDirectory: true)
+                let dir = root.appendingPathComponent(
+                    sub, isDirectory: true)
                 guard let enumerator = FileManager.default
                     .enumerator(at: dir,
                                 includingPropertiesForKeys:
@@ -134,7 +158,11 @@ enum ThumbnailStore {
                 }
             }
         }
-        for (_, url) in candidates.sorted(by: { $0.0 > $1.0 }) {
+        return candidates.sorted(by: { $0.0 > $1.0 }).map(\.1)
+    }
+
+    static func systemSnapshot(uuid: String) -> UIImage? {
+        for url in systemSnapshotCandidates(uuid: uuid) {
             if let data = try? Data(contentsOf: url),
                let image = UIImage(data: data),
                !ThumbnailCapture.isUniformImage(image) {
@@ -448,46 +476,59 @@ enum AppIconLoader {
 
 enum Glass {
     static func makeView(cornerRadius: CGFloat) -> UIVisualEffectView {
+        makeGlassView()
+    }
+
+    /// Transparent liquid-glass strip, same system material as
+    /// the bottom buttons.
+    static func makeStrip() -> UIVisualEffectView {
+        makeGlassView()
+    }
+
+    private static func makeGlassView() -> UIVisualEffectView {
         // Real Liquid Glass on iOS 26+, resolved at runtime so the
         // build SDK does not need to know the class; blur fallback.
-        let effect = glassEffect()
-            ?? UIBlurEffect(style: .systemUltraThinMaterial)
-        let view = UIVisualEffectView(effect: effect)
-        view.layer.cornerRadius = cornerRadius
+        // A glass view's shape comes from UIView.cornerConfiguration,
+        // not layer.cornerRadius: with only the layer set, UIKit
+        // re-applies square corners and the material reads as a
+        // grey rectangle instead of the system tab-bar capsule.
+        // The fake border/shadow/highlight overlays are gone too —
+        // they clipped against masksToBounds and muddied the glass;
+        // the system material draws its own rim and shadow.
+        if let effect = glassEffect() {
+            let view = UIVisualEffectView(effect: effect)
+            applyCapsuleCorners(to: view)
+            return view
+        }
+        let view = UIVisualEffectView(
+            effect: UIBlurEffect(style: .systemUltraThinMaterial))
+        view.layer.cornerRadius = 28
         view.layer.masksToBounds = true
         view.layer.borderWidth = 0.8
         view.layer.borderColor = UIColor.white
             .withAlphaComponent(0.45).cgColor
-        view.layer.shadowColor = UIColor.black.cgColor
-        view.layer.shadowOpacity = 0.18
-        view.layer.shadowRadius = 12
-        view.layer.shadowOffset = CGSize(width: 0, height: 4)
         return view
     }
 
-    /// Transparent liquid-glass strip: light adaptive blur, a
-    /// bright rim and a soft shadow, so it reads as glass over
-    /// both light and dark app content.
-    static func makeStrip() -> UIVisualEffectView {
-        let view = UIVisualEffectView(
-            effect: glassEffect()
-                ?? UIBlurEffect(style: .systemUltraThinMaterial))
-        view.layer.cornerRadius = 6
-        view.layer.masksToBounds = true
-        view.layer.borderWidth = 0.8
-        view.layer.borderColor = UIColor.white
-            .withAlphaComponent(0.65).cgColor
-        view.backgroundColor = UIColor.white.withAlphaComponent(0.14)
-        let highlight = CAGradientLayer()
-        highlight.colors = [
-            UIColor.white.withAlphaComponent(0.45).cgColor,
-            UIColor.white.withAlphaComponent(0.05).cgColor,
-        ]
-        highlight.startPoint = CGPoint(x: 0, y: 0)
-        highlight.endPoint = CGPoint(x: 1, y: 0)
-        highlight.frame = CGRect(x: 0, y: 0, width: 12, height: 96)
-        view.layer.addSublayer(highlight)
-        return view
+    /// `view.cornerConfiguration = .capsule()` via the runtime,
+    /// since the deployment target predates the API.
+    private static func applyCapsuleCorners(to view: UIView) {
+        guard let configClass = NSClassFromString(
+                "UICornerConfiguration") else { return }
+        let capsuleSelector = NSSelectorFromString(
+            "capsuleConfiguration")
+        guard let method = class_getClassMethod(
+                configClass, capsuleSelector) else { return }
+        typealias IMP = @convention(c) (AnyClass, Selector)
+            -> Unmanaged<AnyObject>?
+        let imp = unsafeBitCast(
+            method_getImplementation(method), to: IMP.self)
+        guard let configuration = imp(configClass, capsuleSelector)?
+            .takeUnretainedValue() else { return }
+        let setter = NSSelectorFromString("setCornerConfiguration:")
+        guard view.responds(to: setter) else { return }
+        _ = view.perform(setter, with: configuration)
+        view.clipsToBounds = false
     }
 
     private static func glassEffect() -> UIVisualEffect? {
@@ -511,7 +552,9 @@ enum Glass {
             -> Unmanaged<AnyObject>?
         let imp = unsafeBitCast(
             method_getImplementation(method), to: IMP.self)
-        // UIGlassEffectStyle.clear == 1 (tab-bar clarity)
+        // UIGlassEffectStyle.regular == 0: the material system
+        // tab bars use. (.clear == 1 is for media overlays and
+        // needs its own dimming layer to stay legible.)
         guard let effect = imp(allocated, initSelector, 0)?
             .takeUnretainedValue() as? UIVisualEffect
         else { return nil }

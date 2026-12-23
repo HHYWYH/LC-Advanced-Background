@@ -231,11 +231,14 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         guard let root = rootViewController?.view,
               let debug = root.viewWithTag(400) as? UILabel
         else { return }
-        var lines = ["诊断 build17 · 运行 \(entries.count)"]
+        var lines = ["诊断 build18 · 运行 \(entries.count)"]
         for entry in entries {
             let thumb = ThumbnailStore.image(uuid: entry.uuid)
+            let snapshots = ThumbnailStore
+                .systemSnapshotCandidates(uuid: entry.uuid).count
             lines.append(
                 "\(entry.name): 缩略图\(thumb == nil ? "无" : "有")"
+                + " 系统快照文件\(snapshots)"
                 + " 窗口\(entry.view == nil ? "无" : "有")")
             if let status = ThumbnailStore.status(uuid: entry.uuid) {
                 lines.append("  guest: \(status)")
@@ -246,7 +249,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         debug.text = lines.joined(separator: "\n")
         debug.frame = CGRect(
             x: 12, y: root.safeAreaInsets.top + 6,
-            width: root.bounds.width - 24, height: 76)
+            width: root.bounds.width - 24, height: 92)
         root.bringSubviewToFront(debug)
     }
 
