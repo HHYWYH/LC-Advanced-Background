@@ -32,10 +32,16 @@ public func lcEdgeDockStart() {
         // Guest signals: LiveProcess env, tweak-loader env, or a
         // container HOME (Data/Application/<uuid>). LP_HOME_PATH
         // alone proved unreliable (diagnostics: no guest status).
-        let isGuest = env["LP_HOME_PATH"] != nil
-            || env["LC_GLOBAL_TWEAKS_FOLDER"] != nil
-            || home.contains("/Data/Application/")
-            || home.contains("/Containers/")
+        // Host HOME is .../Containers/Data/Application/<uuid>
+        // too, and LC_GLOBAL_TWEAKS_FOLDER is set in the host as
+        // well — build 15 misdetected the host as a guest and
+        // the whole plugin went inert. Reliable signal: the
+        // main bundle is LiveContainer itself only in the host;
+        // in a guest it is the guest app's bundle.
+        let bundleID = Bundle.main.bundleIdentifier ?? ""
+        let isGuest = !bundleID.lowercased()
+            .contains("livecontainer")
+            || home.contains("/LiveContainer/Data/")
         if isGuest {
             // Multitask guest: snapshot our own window for the
             // host-side card switcher, nothing else.
