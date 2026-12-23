@@ -15,10 +15,10 @@ required = [
     "project.yml",
     "README.md",
     "docs/DESIGN.md",
-    "LCEdgeDockDylib/Bootstrap.m",
-    "LCEdgeDockDylib/EdgeDock.swift",
-    "LCEdgeDockDylib/CardSwitcher.swift",
-    "LCEdgeDockDylib/Thumbnails.swift",
+    "LCAdvancedBackgroundDylib/Bootstrap.m",
+    "LCAdvancedBackgroundDylib/AdvancedBackground.swift",
+    "LCAdvancedBackgroundDylib/CardSwitcher.swift",
+    "LCAdvancedBackgroundDylib/Thumbnails.swift",
     ".github/workflows/build-dylib.yml",
 ]
 for rel in required:
@@ -32,20 +32,20 @@ for needle in ["LCAdvancedBackgroundDylib", "library.dynamic",
     if needle not in project:
         errors.append(f"project.yml missing: {needle}")
 
-swift = (ROOT / "LCEdgeDockDylib/EdgeDock.swift").read_text(encoding="utf-8")
+swift = (ROOT / "LCAdvancedBackgroundDylib/AdvancedBackground.swift").read_text(encoding="utf-8")
 # Symbols verified to exist (source browser build history): the
 # guessed UIScene.didConnectNotification must never come back.
 if "didConnectNotification" in swift:
-    errors.append("EdgeDock.swift uses nonexistent UIScene.didConnectNotification")
+    errors.append("AdvancedBackground.swift uses nonexistent UIScene.didConnectNotification")
 for needle in ["LCEdgeDockStart", "LP_HOME_PATH", "LC_HOME_PATH"]:
     if needle not in swift:
-        errors.append(f"EdgeDock.swift missing: {needle}")
+        errors.append(f"AdvancedBackground.swift missing: {needle}")
 
 # Brace balance per Swift file (strings/comments stripped naively):
 # an extra closing brace once slipped through to CI undetected.
-for rel in ["LCEdgeDockDylib/EdgeDock.swift",
-            "LCEdgeDockDylib/CardSwitcher.swift",
-            "LCEdgeDockDylib/Thumbnails.swift"]:
+for rel in ["LCAdvancedBackgroundDylib/AdvancedBackground.swift",
+            "LCAdvancedBackgroundDylib/CardSwitcher.swift",
+            "LCAdvancedBackgroundDylib/Thumbnails.swift"]:
     text = (ROOT / rel).read_text(encoding="utf-8")
     text = re.sub(r'"(?:\\.|[^"\\])*"', '""', text)
     text = re.sub(r"//[^\n]*", "", text)
@@ -54,7 +54,7 @@ for rel in ["LCEdgeDockDylib/EdgeDock.swift",
             f"{rel} brace imbalance: "
             f"{text.count('{')} open vs {text.count('}')} close")
 
-bootstrap = (ROOT / "LCEdgeDockDylib/Bootstrap.m").read_text(encoding="utf-8")
+bootstrap = (ROOT / "LCAdvancedBackgroundDylib/Bootstrap.m").read_text(encoding="utf-8")
 if "LCEdgeDockStart" not in bootstrap:
     errors.append("Bootstrap.m does not call LCEdgeDockStart")
 
