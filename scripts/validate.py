@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+"""Local sanity checks for the LCEdgeDock probe project.
+
+There is no local Xcode here; compilation is verified by CI only.
+This catches missing files and obvious inconsistencies before push.
+"""
+import pathlib
+import re
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+errors = []
+
+required = [
+    "project.yml",
+    "README.md",
+    "docs/DESIGN.md",
+    "LCEdgeDockDylib/Bootstrap.m",
+    "LCEdgeDockDylib/EdgeDock.swift",
+    ".github/workflows/build-dylib.yml",
+]
+for rel in required:
+    if not (ROOT / rel).is_file():
+        errors.append(f"missing file: {rel}")
+
+project = (ROOT / "project.yml").read_text(encoding="utf-8")
+for needle in ["LCEdgeDockDylib", "library.dynamic", "PRODUCT_NAME: LCEdgeDock",
+               "PRODUCT_MODULE_NAME: LCEdgeDockDylib"]:
+    if needle not in project:
+        errors.append(f"project.yml missing: {needle}")
+
+swift = (ROOT / "LCEdgeDockDylib/EdgeDock.swift").read_text(encoding="utf-8")
+# Symbols verified to exist (source browser build history): the
+# guessed UIScene.didConnectNotification must never come back.
+if "didConnectNotification" in swift:
+    errors.append("EdgeDock.swift uses nonexistent UIScene.didConnectNotification")
+for needle in ["LCEdgeDockStart", "LP_HOME_PATH", "LC_HOME_PATH"]:
+    if needle not in swift:
+        errors.append(f"EdgeDock.swift missing: {needle}")
+
+bootstrap = (ROOT / "LCEdgeDockDylib/Bootstrap.m").read_text(encoding="utf-8")
+if "LCEdgeDockStart" not in bootstrap:
+    errors.append("Bootstrap.m does not call LCEdgeDockStart")
+
+workflow = (ROOT / ".github/workflows/build-dylib.yml").read_text(encoding="utf-8")
+if "runs-on: macos-15" not in workflow:
+    errors.append("workflow runner label is not macos-15")
+if "paths: [project.yml]" not in workflow:
+    errors.append("workflow is not filtered on project.yml")
+
+version = re.search(r'MARKETING_VERSION:\s*"?([\d.]+)"?', project)
+print(f"MARKETING_VERSION: {version.group(1) if version else '?'}")
+
+if errors:
+    for error in errors:
+        print(f"ERROR: {error}")
+    sys.exit(1)
+print("validate: OK (compilation still unverified until CI passes)")

@@ -1,0 +1,40 @@
+# LCEdgeDock Phase 0 probe: dylib only.
+# Bump MARKETING_VERSION / CURRENT_PROJECT_VERSION to trigger a build
+# (the workflow filters on this file and is pushed last).
+name: LCEdgeDock
+options:
+  bundleIdPrefix: com.john
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  LCEdgeDockDylib:
+    type: library.dynamic
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: LCEdgeDockDylib
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.john.lcedgedock.dylib
+        PRODUCT_NAME: LCEdgeDock
+        PRODUCT_MODULE_NAME: LCEdgeDockDylib
+        EXECUTABLE_PREFIX: ""
+        MACH_O_TYPE: mh_dylib
+        GENERATE_INFOPLIST_FILE: "YES"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
+schemes:
+  LCEdgeDock:
+    build:
+      targets:
+        LCEdgeDockDylib: all
+    run:
+      config: Debug
+    archive:
+      config: Release
