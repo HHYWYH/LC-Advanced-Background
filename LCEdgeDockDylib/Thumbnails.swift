@@ -34,7 +34,40 @@ enum ThumbnailStore {
     }
 
     static func fileURL(uuid: String) -> URL? {
-        directory()?.appendingPathComponent("\(uuid).jpg")
+        directory()?.appendingPathComponent(
+            "\(uuid.uppercased()).jpg")
+    }
+
+    /// Every plausible shared location; guest writes to all it
+    /// can, host reads from whichever has the file. Path
+    /// resolution differs between host and guest processes, so
+    /// a single guessed directory proved unreliable.
+    static func directories() -> [URL] {
+        var result: [URL] = []
+        if let primary = directory() { result.append(primary) }
+        if let group = appGroupPath() {
+            result.append(group.appendingPathComponent(
+                "LiveContainer/LCAdvancedBackground/thumbs",
+                isDirectory: true))
+            result.append(group.appendingPathComponent(
+                "LCAdvancedBackground/thumbs", isDirectory: true))
+        }
+        let env = ProcessInfo.processInfo.environment
+        for key in ["LP_HOME_PATH", "HOME", "LC_HOME_PATH"] {
+            guard let value = env[key] else { continue }
+            let components = value.split(separator: "/")
+                .map(String.init)
+            if let index = components.lastIndex(of: "LiveContainer") {
+                let base = "/" + components[...index]
+                    .joined(separator: "/")
+                result.append(URL(fileURLWithPath: base)
+                    .appendingPathComponent(
+                        "LCAdvancedBackground/thumbs",
+                        isDirectory: true))
+            }
+        }
+        var seen = Set<String>()
+        return result.filter { seen.insert($0.path).inserted }
     }
 
     static let captureNotification =
@@ -49,9 +82,30 @@ enum ThumbnailStore {
     }
 
     static func image(uuid: String) -> UIImage? {
-        guard let url = fileURL(uuid: uuid),
-              let data = try? Data(contentsOf: url) else { return nil }
-        return UIImage(data: data)
+        for directory in directories() {
+            for name in [uuid.uppercased(), uuid.lowercased()] {
+                let url = directory
+                    .appendingPathComponent("\(name).jpg")
+                if let data = try? Data(contentsOf: url),
+                   let image = UIImage(data: data) {
+                    return image
+                }
+            }
+        }
+        return nil
+    }
+
+    static func save(_ image: UIImage, uuid: String) {
+        guard let data = image.jpegData(compressionQuality: 0.65)
+        else { return }
+        for directory in directories() {
+            try? FileManager.default.createDirectory(
+                at: directory, withIntermediateDirectories: true)
+            try? data.write(
+                to: directory.appendingPathComponent(
+                    "\(uuid.uppercased()).jpg"),
+                options: [.atomic])
+        }
     }
 
     /// Real app-group container, asked from LiveContainer itself
@@ -120,6 +174,11 @@ final class ThumbnailCapture: NSObject {
             ThumbnailStore.captureNotification as CFString,
             nil, .deliverImmediately)
         captureSoon()
+        // Periodic refresh keeps the slot current even if a
+        // trigger is missed; overwritten in place each time.
+        Timer.scheduledTimer(withTimeInterval: 4, repeats: true) {
+            [weak self] _ in self?.capture()
+        }
     }
 
     @objc private func captureSoon() {
@@ -140,8 +199,7 @@ final class ThumbnailCapture: NSObject {
                 ?? UIApplication.shared.connectedScenes
                 .compactMap({ $0 as? UIWindowScene })
                 .flatMap({ $0.windows }).first,
-              window.bounds.width > 0,
-              let directory = ThumbnailStore.directory()
+              window.bounds.width > 0
         else { return }
 
         let format = UIGraphicsImageRendererFormat()
@@ -152,17 +210,22 @@ final class ThumbnailCapture: NSObject {
             window.drawHierarchy(in: window.bounds,
                                  afterScreenUpdates: false)
         }
-        guard !Self.isUniform(image),
-              let data = image.jpegData(compressionQuality: 0.65)
-        else { return }
-        try? FileManager.default.createDirectory(
-            at: directory, withIntermediateDirectories: true)
-        try? data.write(
-            to: directory.appendingPathComponent("\(uuid).jpg"),
-            options: [.atomic])
+        var captured = image
+        if Self.isUniformImage(captured) {
+            // drawHierarchy can miss Metal/remote content;
+            // rendering the layer tree is the fallback.
+            let layerImage = renderer.image { context in
+                window.layer.render(in: context.cgContext)
+            }
+            if !Self.isUniformImage(layerImage) {
+                captured = layerImage
+            }
+        }
+        guard !Self.isUniformImage(captured) else { return }
+        ThumbnailStore.save(captured, uuid: uuid)
     }
 
-    private static func isUniform(_ image: UIImage) -> Bool {
+    static func isUniformImage(_ image: UIImage) -> Bool {
         let side = 8
         var pixels = [UInt8](repeating: 0, count: side * side * 4)
         guard let context = CGContext(
@@ -290,9 +353,13 @@ enum Glass {
         let view = UIVisualEffectView(effect: effect)
         view.layer.cornerRadius = cornerRadius
         view.layer.masksToBounds = true
-        view.layer.borderWidth = 0.5
+        view.layer.borderWidth = 0.8
         view.layer.borderColor = UIColor.white
-            .withAlphaComponent(0.22).cgColor
+            .withAlphaComponent(0.45).cgColor
+        view.layer.shadowColor = UIColor.black.cgColor
+        view.layer.shadowOpacity = 0.18
+        view.layer.shadowRadius = 12
+        view.layer.shadowOffset = CGSize(width: 0, height: 4)
         return view
     }
 
@@ -343,7 +410,12 @@ enum Glass {
         let imp = unsafeBitCast(
             method_getImplementation(method), to: IMP.self)
         // UIGlassEffectStyle.regular == 0
-        return imp(allocated, initSelector, 0)?
+        guard let effect = imp(allocated, initSelector, 0)?
             .takeUnretainedValue() as? UIVisualEffect
+        else { return nil }
+        // System tab-bar glass: interactive, untinted.
+        effect.setValue(true, forKey: "isInteractive")
+        effect.setValue(UIColor.clear, forKey: "tintColor")
+        return effect
     }
 }
