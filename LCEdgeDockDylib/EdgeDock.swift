@@ -85,6 +85,13 @@ final class RunningApps {
         entries.append(RunningAppEntry(name: name, uuid: uuid, view: view))
     }
 
+    /// Move to most-recent position (liveEntries is reversed).
+    func promote(uuid: String) {
+        guard let index = entries.firstIndex(
+            where: { $0.uuid == uuid }) else { return }
+        entries.append(entries.remove(at: index))
+    }
+
     func unregister(uuid: String) {
         entries.removeAll { $0.uuid == uuid }
     }

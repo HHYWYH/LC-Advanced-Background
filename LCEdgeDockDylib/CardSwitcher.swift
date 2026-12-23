@@ -138,11 +138,11 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         // Bottom actions: three independent liquid-glass buttons
         // (minimize / clear / collapse), thumb reach.
         let actions: [(String, String, UIColor, Selector)] = [
-            ("chevron.down", "收起", .white,
+            ("chevron.down", "收起", .systemBlue,
              #selector(minimizeAllTapped)),
             ("trash", "清理", .systemRed,
              #selector(clearAllTapped)),
-            ("arrow.uturn.backward", "返回", .white,
+            ("arrow.uturn.backward", "返回", .systemGreen,
              #selector(backgroundTapped)),
         ]
         for (index, action) in actions.enumerated() {
@@ -153,8 +153,13 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             root.addSubview(glass)
             let button = UIButton(type: .system)
             button.tag = 200 + index
-            var config = UIButton.Configuration.plain()
-            config.image = UIImage(systemName: action.0)
+            var config: UIButton.Configuration
+            if #available(iOS 26.0, *) { config = .glass() }
+            else { config = .gray() }
+            config.cornerStyle = .capsule
+            config.image = UIImage(systemName: action.0)?
+                .withTintColor(action.2,
+                               renderingMode: .alwaysOriginal)
             config.title = action.1
             config.imagePlacement = .top
             config.imagePadding = 2
@@ -209,16 +214,17 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     private var cardSize: CGSize {
         guard let bounds = rootViewController?.view.bounds
         else { return CGSize(width: 280, height: 520) }
-        let width = min(bounds.width * 0.70, 300)
-        return CGSize(width: width,
-                      height: min(bounds.height * 0.60, width * 1.95))
+        let ratio = bounds.height / max(bounds.width, 1)
+        let h = min(bounds.height * 0.6,
+                    bounds.width * 0.7 * ratio)
+        return CGSize(width: h / ratio, height: h)
     }
 
     private func updateDiagnostics() {
         guard let root = rootViewController?.view,
               let debug = root.viewWithTag(400) as? UILabel
         else { return }
-        var lines = ["诊断 build23 · 运行 \(entries.count)"]
+        var lines = ["诊断 build24 · 运行 \(entries.count)"]
         for entry in entries {
             let thumb = ThumbnailStore.image(uuid: entry.uuid)
             let snapshots = ThumbnailStore
@@ -357,6 +363,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             rebuildCards()
             return
         }
+        RunningApps.shared.promote(uuid: entry.uuid)
         view.layer.removeAllAnimations()
         view.isHidden = false
         view.alpha = 1
@@ -398,7 +405,18 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                 // expects the view in its hierarchy). Alpha 0
                 // keeps cleanup intact; the curl then animates
                 // an invisible view.
-                view.isHidden = true
+                if let parent = view.superview {
+                    let bin = UIView(frame: parent.bounds)
+                    bin.isHidden = true
+                    parent.addSubview(bin)
+                    bin.addSubview(view)
+                    DispatchQueue.main.asyncAfter(
+                        deadline: .now() + 5) {
+                        if view.superview !== bin {
+                            bin.removeFromSuperview()
+                        }
+                    }
+                }
                 _ = controller.perform(closeSelector)
                 ThumbnailStore.delete(uuid: entry.uuid)
                 return
@@ -537,17 +555,16 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
             iconView.image = AppIconLoader.icon(appName: entry.name)
         }
 
-        closeButton.setImage(
-            UIImage(systemName: "xmark",
-                    withConfiguration: UIImage.SymbolConfiguration(
-                        pointSize: 12, weight: .bold)),
-            for: .normal)
-        closeButton.tintColor = .white
-        closeButton.backgroundColor = UIColor.black
-            .withAlphaComponent(0.45)
-        closeButton.layer.cornerRadius = 15
+        var closeConfig: UIButton.Configuration
+        if #available(iOS 26.0, *) { closeConfig = .glass() }
+        else { closeConfig = .gray() }
+        closeConfig.cornerStyle = .capsule
+        closeConfig.image = UIImage(systemName: "xmark")?
+            .withTintColor(.systemRed, renderingMode: .alwaysOriginal)
+        closeButton.configuration = closeConfig
         closeButton.addTarget(
-            self, action: #selector(closeTapped), for: .touchUpInside)
+            self, action: #selector(closeTapped),
+            for: .touchUpInside)
         innerView.addSubview(closeButton)
 
         addGestureRecognizer(UITapGestureRecognizer(
@@ -717,15 +734,8 @@ final class FloatingOrb: NSObject {
 
         // Transparent liquid-glass strip; the window is wider
         // than the strip so the tap target stays comfortable.
-        let glass = UIView()
+        let glass = Self.makeGlass(radius: 10)
         glass.frame = CGRect(x: 7, y: 0, width: 20, height: 96)
-        glass.backgroundColor = UIColor.darkGray
-            .withAlphaComponent(0.75)
-        glass.layer.cornerRadius = 10
-        glass.layer.masksToBounds = true
-        glass.layer.borderWidth = 0.5
-        glass.layer.borderColor = UIColor.white
-            .withAlphaComponent(0.35).cgColor
         viewController.view.addSubview(glass)
 
         let button = UIButton(type: .custom)
@@ -786,6 +796,22 @@ final class FloatingOrb: NSObject {
         default:
             break
         }
+    }
+
+    static func makeGlass(radius: CGFloat) -> UIVisualEffectView {
+        let v: UIVisualEffectView
+        if #available(iOS 26.0, *) {
+            v = UIVisualEffectView(
+                effect: UIGlassEffect(style: .regular))
+            v.cornerConfiguration = .corners(
+                radius: .fixed(Double(radius)))
+        } else {
+            v = UIVisualEffectView(effect: UIBlurEffect(
+                style: .systemThinMaterial))
+            v.layer.cornerRadius = radius
+            v.clipsToBounds = true
+        }
+        return v
     }
 
     static func dockView(of manager: NSObject) -> UIView? {

@@ -59,8 +59,8 @@ if "LCEdgeDockStart" not in bootstrap:
     errors.append("Bootstrap.m does not call LCEdgeDockStart")
 
 workflow = (ROOT / ".github/workflows/build-dylib.yml").read_text(encoding="utf-8")
-if "runs-on: macos-15" not in workflow:
-    errors.append("workflow runner label is not macos-15")
+if "runs-on: macos-26" not in workflow:
+    errors.append("workflow runner label is not macos-26")
 if "paths: [project.yml]" not in workflow:
     errors.append("workflow is not filtered on project.yml")
 
