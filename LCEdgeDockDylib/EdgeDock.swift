@@ -480,7 +480,7 @@ final class EdgeDockViewController: UIViewController,
         ])
 
         // Handle.
-        handleView.backgroundColor = signals.color.withAlphaComponent(0.85)
+        handleView.backgroundColor = signals.role.color.withAlphaComponent(0.85)
         handleView.layer.cornerRadius = handleWidth / 2
         handleView.clipsToBounds = true
         view.addSubview(handleView)
