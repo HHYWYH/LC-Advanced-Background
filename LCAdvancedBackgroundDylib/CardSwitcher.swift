@@ -798,6 +798,8 @@ final class FloatingOrb: NSObject {
         // can get more opaque than plain glass.
         glass?.contentView.backgroundColor = UIColor.label
             .withAlphaComponent(max(alpha - 1, 0) * 0.5)
+        glass?.clipsToBounds = true
+        glass?.layer.cornerRadius = pref("LCAB.stripRadius", 10)
         if #available(iOS 26.0, *) {
             glass?.cornerConfiguration = .corners(
                 radius: .fixed(pref("LCAB.stripRadius", 10)))
@@ -825,7 +827,8 @@ final class FloatingOrb: NSObject {
 
         let stack = UIStackView()
         stack.axis = .vertical
-        stack.spacing = 8
+        stack.spacing = 6
+        stack.distribution = .fill
         let rows: [(String, String, Double, Float, Float)] = [
             (L10n.width, "LCAB.stripW", 20, 8, 48),
             (L10n.height, "LCAB.stripH", 96, 56, 180),
@@ -835,6 +838,11 @@ final class FloatingOrb: NSObject {
         for (title, key, def, lo, hi) in rows {
             let label = UILabel()
             label.text = title
+            label.font = .systemFont(ofSize: 15)
+            label.setContentCompressionResistancePriority(
+                .required, for: .vertical)
+            label.heightAnchor.constraint(
+                equalToConstant: 20).isActive = true
             let slider = UISlider()
             slider.minimumValue = lo
             slider.maximumValue = hi
