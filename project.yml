@@ -1,5 +1,5 @@
 # LC高级后台 (LCAdvancedBackground): dylib only.
-# Bump MARKETING_VERSION / CURRENT_PROJECT_VERSION to trigger a build
+# Bump MARKETING_VERSION to trigger a build
 # (the workflow filters on this file and is pushed last).
 name: LCAdvancedBackground
 options:
@@ -10,8 +10,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.5"
-    CURRENT_PROJECT_VERSION: "32"
+    MARKETING_VERSION: "0.6"
 targets:
   LCAdvancedBackgroundDylib:
     type: library.dynamic
