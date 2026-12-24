@@ -360,16 +360,20 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                .takeUnretainedValue() as? NSObject {
             let closeSelector = NSSelectorFromString("closeWindow")
             if controller.responds(to: closeSelector) {
-                // Official exit runs a CurlUp transition on the
-                // decorated window view. Detach that view (and
-                // the scene view) first so there is nothing on
-                // screen to curl, and disable implicit actions.
-                // Never detach the decorated view: build 17/18
-                // did, and cleaned apps could not relaunch until
-                // LiveContainer restarted (official cleanup
-                // expects the view in its hierarchy). Alpha 0
-                // keeps cleanup intact; the curl then animates
-                // an invisible view.
+                // Our closes skip the upstream CurlUp exit
+                // entirely: register our own finish work before
+                // closeWindow (the exit callback is synchronous
+                // when the process is already dead), and the
+                // hook runs it instead of the original.
+                let manager = self.manager
+                let uuid = entry.uuid
+                CloseHook.pending[ObjectIdentifier(controller)] = {
+                    _ = manager?.perform(
+                        NSSelectorFromString("removeRunningApp:"),
+                        with: uuid)
+                    view.removeFromSuperview()
+                }
+                view.isHidden = true
                 _ = controller.perform(closeSelector)
                 ThumbnailStore.delete(uuid: entry.uuid)
                 SwitcherCardView.snapshots[entry.uuid] = nil

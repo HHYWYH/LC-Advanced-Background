@@ -287,19 +287,30 @@ final class EdgeDockHook: NSObject {
 /// can be hooked: run the original without animation, official
 /// cleanup unchanged.
 enum CloseHook {
+    static var pending: [ObjectIdentifier: () -> Void] = [:]
+    private static var installed = false
+
     static func install() {
         let sel = NSSelectorFromString("appSceneVCAppDidExit:")
-        guard let cls = NSClassFromString(
+        guard !installed,
+              let cls = NSClassFromString(
                 "DecoratedAppSceneViewController"),
-              let m = class_getInstanceMethod(cls, sel)
-        else { return }
+              let m = class_getInstanceMethod(cls, sel) else {
+            NSLog("[LCAB] CloseHook skipped")
+            return
+        }
+        installed = true
         typealias Fn = @convention(c) (AnyObject, Selector,
                                        AnyObject?) -> Void
         let original = unsafeBitCast(
             method_getImplementation(m), to: Fn.self)
         let block: @convention(block) (AnyObject, AnyObject?)
             -> Void = { me, vc in
-            UIView.performWithoutAnimation {
+            if let finish = pending.removeValue(
+                forKey: ObjectIdentifier(me)) {
+                NSLog("[LCAB] exit handled without curl")
+                finish()
+            } else {
                 original(me, sel, vc)
             }
         }
