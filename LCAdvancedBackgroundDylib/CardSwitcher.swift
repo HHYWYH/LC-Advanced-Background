@@ -1,5 +1,31 @@
 import UIKit
 
+/// System-language localization: Chinese when the preferred
+/// language is Chinese, English otherwise.
+enum L10n {
+    private static var isChinese: Bool {
+        Locale.preferredLanguages.first?
+            .hasPrefix("zh") ?? false
+    }
+    static var minimize: String { isChinese ? "收起" : "Minimize" }
+    static var clear: String { isChinese ? "清理" : "Clear" }
+    static var back: String { isChinese ? "返回" : "Back" }
+    static var clearAllTitle: String {
+        isChinese ? "清理全部应用？" : "Close all apps?"
+    }
+    static func clearAllMessage(count: Int) -> String {
+        isChinese
+            ? "将关闭 \(count) 个运行中的多任务应用，未保存的状态会丢失。"
+            : "This closes \(count) running multitask apps. "
+                + "Unsaved state will be lost."
+    }
+    static var cancel: String { isChinese ? "取消" : "Cancel" }
+    static var closeAll: String {
+        isChinese ? "全部关闭" : "Close All"
+    }
+}
+
+
 // LC高级后台 — iOS-style card switcher for running multitask
 // windows. Tap a card to switch, swipe it up (or tap ✕) to close
 // that app, bottom glass bar for minimize-all / clear-all.
@@ -133,11 +159,11 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         // Bottom actions: three independent liquid-glass buttons
         // (minimize / clear / collapse), thumb reach.
         let actions: [(String, String, UIColor, Selector)] = [
-            ("chevron.down", "收起", .systemBlue,
+            ("chevron.down", L10n.minimize, .systemBlue,
              #selector(minimizeAllTapped)),
-            ("trash", "清理", .systemRed,
+            ("trash", L10n.clear, .systemRed,
              #selector(clearAllTapped)),
-            ("arrow.uturn.backward", "返回", .systemGreen,
+            ("arrow.uturn.backward", L10n.back, .systemGreen,
              #selector(backgroundTapped)),
         ]
         for (index, action) in actions.enumerated() {
@@ -390,12 +416,12 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         let entries = RunningApps.shared.liveEntries()
         guard !entries.isEmpty, let rootViewController else { return }
         let alert = UIAlertController(
-            title: "清理全部应用？",
-            message: "将关闭 \(entries.count) 个运行中的多任务应用，未保存的状态会丢失。",
+            title: L10n.clearAllTitle,
+            message: L10n.clearAllMessage(count: entries.count),
             preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+        alert.addAction(UIAlertAction(title: L10n.cancel, style: .cancel))
         alert.addAction(UIAlertAction(
-            title: "全部关闭", style: .destructive) { [weak self] _ in
+            title: L10n.closeAll, style: .destructive) { [weak self] _ in
             guard let self else { return }
             // iOS-style clear: every card slides straight up and
             // fades out (staggered), then the switcher leaves
