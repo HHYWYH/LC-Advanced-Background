@@ -73,11 +73,15 @@ enum ThumbnailStore {
     static let captureNotification =
         "com.john.lcadvancedbackground.captureNow"
 
-    /// Ask the frontmost guest to snapshot itself right now.
-    static func requestCapture() {
+    /// Ask one specific guest to snapshot itself right now.
+    /// The notification name carries the target UUID, so only
+    /// that guest answers; others keep their previous image.
+    static func requestCapture(uuid: String) {
         CFNotificationCenterPostNotification(
             CFNotificationCenterGetDarwinNotifyCenter(),
-            CFNotificationName(captureNotification as CFString),
+            CFNotificationName(
+                "\(captureNotification).\(uuid.uppercased())"
+                    as CFString),
             nil, nil, true)
     }
 
@@ -213,11 +217,10 @@ final class ThumbnailCapture: NSObject {
         uuid = Self.dataUUID()
         guard let uuid else { return }
 
-        // Capture on demand: the host posts a Darwin notification
-        // the instant the entry strip is tapped, and only the
-        // active (frontmost) guest answers, overwriting its
-        // thumbnail cache slot. willResignActive above covers
-        // leaving the app by other routes.
+        // Capture on demand: the host posts a Darwin
+        // notification named with this guest's UUID the instant
+        // the entry strip is tapped, so only the topmost
+        // visible app refreshes its thumbnail slot.
         CFNotificationCenterAddObserver(
             CFNotificationCenterGetDarwinNotifyCenter(),
             Unmanaged.passUnretained(self).toOpaque(),
@@ -227,10 +230,9 @@ final class ThumbnailCapture: NSObject {
                     .fromOpaque(observer).takeUnretainedValue()
                 DispatchQueue.main.async { capture.capture() }
             },
-            ThumbnailStore.captureNotification as CFString,
+            "\(ThumbnailStore.captureNotification)"
+                + ".\(uuid.uppercased())" as CFString,
             nil, .deliverImmediately)
-        // Periodic refresh keeps the slot current even if a
-        // trigger is missed; overwritten in place each time.
     }
 
     func capture() {

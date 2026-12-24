@@ -42,10 +42,18 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         rootViewController = viewController
         self.window = window
 
-        // Fresh thumbnail of the frontmost app, captured at the
-        // tap instant; cards first show the cached slot, then
-        // refresh in place when the new capture lands.
-        ThumbnailStore.requestCapture()
+        // Fresh thumbnail of the topmost visible app only,
+        // captured at the tap instant; cards first show the
+        // cached slot, then refresh in place when the new
+        // capture lands. All minimized: no capture, old images.
+        if let front = RunningApps.shared.liveEntries().first(
+            where: { entry in
+                guard let view = entry.view else { return false }
+                return !view.isHidden && view.alpha > 0.01
+                    && view.window != nil
+            }) {
+            ThumbnailStore.requestCapture(uuid: front.uuid)
+        }
         buildUI(in: viewController.view)
         rebuildCards()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
