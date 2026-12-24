@@ -10,7 +10,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.7.3"
+    MARKETING_VERSION: "0.7.4-alpha"
 targets:
   LCAdvancedBackgroundDylib:
     type: library.dynamic

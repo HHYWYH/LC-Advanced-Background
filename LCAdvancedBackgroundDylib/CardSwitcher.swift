@@ -97,7 +97,11 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         }
         if let front = RunningApps.shared.liveEntries()
             .max(by: { zOrder($0) < zOrder($1) }),
-           zOrder(front) >= 0 {
+           zOrder(front) >= 0,
+           !EdgeDockAutoCollapse.windowedUUIDs.contains(front.uuid) {
+            // Windowed captures are cropped to the window
+            // aspect and would spoil the card; keep the last
+            // full-screen thumbnail instead.
             ThumbnailStore.requestCapture(uuid: front.uuid)
         }
         buildUI(in: viewController.view)
@@ -378,14 +382,27 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                   .takeUnretainedValue() as? NSObject,
               controller.responds(to: maximize) else { return }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        if EdgeDockAutoCollapse.windowedUUIDs.contains(entry.uuid) {
-            EdgeDockAutoCollapse.windowedUUIDs.remove(entry.uuid)
-        } else {
+        let enteringWindow = !EdgeDockAutoCollapse.windowedUUIDs
+            .contains(entry.uuid)
+        if enteringWindow {
             EdgeDockAutoCollapse.windowedUUIDs.insert(entry.uuid)
+        } else {
+            EdgeDockAutoCollapse.windowedUUIDs.remove(entry.uuid)
         }
         switchTo(entry)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            [weak self] in
             _ = controller.perform(maximize)
+            guard let manager = self?.manager else { return }
+            if enteringWindow {
+                // Un-collapse (dock view stays hidden by
+                // FloatingOrb) so the window bar with its
+                // drag handle appears; notify refreshes it.
+                manager.setValue(false, forKey: "isCollapsed")
+                EdgeDockAutoCollapse.notify(manager)
+            } else {
+                EdgeDockAutoCollapse.collapse(manager)
+            }
         }
     }
 
