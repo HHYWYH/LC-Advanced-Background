@@ -51,12 +51,6 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
 
     private override init() { super.init() }
 
-    private func pref(_ key: String, _ def: Double) -> CGFloat {
-        CGFloat(defaults.object(forKey: key) as? Double ?? def)
-    }
-    private var stripW: CGFloat { pref("LCAB.stripW", 20) }
-    private var stripH: CGFloat { pref("LCAB.stripH", 96) }
-    private var hitW: CGFloat { max(34, stripW + 14) }
 
     // MARK: - Presentation
 
@@ -693,6 +687,13 @@ final class FloatingOrb: NSObject {
     private let yKey = "LCAdvancedBackground.stripYRatio"
 
     private override init() { super.init() }
+    private func pref(_ key: String, _ def: Double) -> CGFloat {
+        CGFloat(defaults.object(forKey: key) as? Double ?? def)
+    }
+    private var stripW: CGFloat { pref("LCAB.stripW", 20) }
+    private var stripH: CGFloat { pref("LCAB.stripH", 96) }
+    private var hitW: CGFloat { max(34, stripW + 14) }
+
 
     private func pref(_ key: String, _ def: Double) -> CGFloat {
         CGFloat(defaults.object(forKey: key) as? Double ?? def)
