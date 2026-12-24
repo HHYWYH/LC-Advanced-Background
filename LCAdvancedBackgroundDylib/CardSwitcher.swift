@@ -694,14 +694,6 @@ final class FloatingOrb: NSObject {
     private var stripH: CGFloat { pref("LCAB.stripH", 96) }
     private var hitW: CGFloat { max(34, stripW + 14) }
 
-
-    private func pref(_ key: String, _ def: Double) -> CGFloat {
-        CGFloat(defaults.object(forKey: key) as? Double ?? def)
-    }
-    private var stripW: CGFloat { pref("LCAB.stripW", 20) }
-    private var stripH: CGFloat { pref("LCAB.stripH", 96) }
-    private var hitW: CGFloat { max(34, stripW + 14) }
-
     func start(manager: NSObject) {
         self.manager = manager
         timer?.invalidate()
