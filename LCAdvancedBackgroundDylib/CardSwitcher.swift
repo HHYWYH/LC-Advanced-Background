@@ -225,6 +225,9 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         // otherwise the card falls back to the app icon.
         cards = entries.map { entry in
             let card = SwitcherCardView(entry: entry)
+            card.onHold = { [weak self] in
+                self?.toggleWindowMode(entry)
+            }
             card.onTap = { [weak self] in self?.switchTo(entry) }
             card.onClose = { [weak self] in self?.close(entry) }
             card.onPanEnded = { [weak self] in
@@ -365,6 +368,22 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         dismiss()
     }
 
+    /// Long press on a card: switch to the app and flip it
+    /// between full screen and a resizable window.
+    private func toggleWindowMode(_ entry: RunningAppEntry) {
+        let delegate = NSSelectorFromString("_viewDelegate")
+        let maximize = NSSelectorFromString("maximizeWindow")
+        guard let view = entry.view, view.responds(to: delegate),
+              let controller = view.perform(delegate)?
+                  .takeUnretainedValue() as? NSObject,
+              controller.responds(to: maximize) else { return }
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        switchTo(entry)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            _ = controller.perform(maximize)
+        }
+    }
+
     private func switchTo(_ entry: RunningAppEntry) {
         guard let view = entry.view else {
             RunningApps.shared.unregister(uuid: entry.uuid)
@@ -497,6 +516,7 @@ private final class SwitcherViewController: UIViewController {
 
 final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
     var onTap: (() -> Void)?
+    var onHold: (() -> Void)?
     var onClose: (() -> Void)?
     var onPanEnded: (() -> Void)?
     let innerView = UIView()
@@ -572,6 +592,8 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
             target: self, action: #selector(cardPanned(_:)))
         pan.delegate = self
         addGestureRecognizer(pan)
+        addGestureRecognizer(UILongPressGestureRecognizer(
+            target: self, action: #selector(cardHeld(_:))))
     }
 
     @available(*, unavailable)
@@ -613,6 +635,11 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
     }
 
     @objc private func cardTapped() { onTap?() }
+
+    @objc private func cardHeld(_ gesture: UILongPressGestureRecognizer) {
+        guard gesture.state == .began else { return }
+        onHold?()
+    }
 
     /// Scale the scroll effects gave this card, captured when a
     /// vertical drag starts so dragging up does not snap the
