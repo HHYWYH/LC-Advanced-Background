@@ -50,12 +50,8 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         rebuildCards()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
             [weak self] in
-            guard let self, self.isOpen,
-                  let scrollView = self.scrollView else { return }
-            let offset = scrollView.contentOffset
-            self.rebuildCards()
-            scrollView.contentOffset = offset
-            self.updateScrollEffects()
+            guard let self, self.isOpen else { return }
+            self.cards.forEach { $0.reloadThumbnail() }
         }
         window.isHidden = false
         viewController.view.alpha = 0
@@ -495,14 +491,8 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
         nameLabel.textAlignment = .center
         innerView.addSubview(nameLabel)
 
-        if let thumbnail = ThumbnailStore.image(uuid: entry.uuid) {
-            faceImageView.image = thumbnail
-            iconView.isHidden = true
-            nameLabel.isHidden = true
-        } else {
-            faceImageView.isHidden = true
-            iconView.image = AppIconLoader.icon(appName: entry.name)
-        }
+        faceImageView.isHidden = true
+        iconView.image = AppIconLoader.icon(appName: entry.name)
 
 
         // Host preview fallback: snapshotView may carry the
@@ -521,6 +511,7 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
             }
         }
 
+        reloadThumbnail()
         addGestureRecognizer(UITapGestureRecognizer(
             target: self, action: #selector(cardTapped)))
         let pan = UIPanGestureRecognizer(
@@ -531,6 +522,24 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    func reloadThumbnail() {
+        let uuid = entry.uuid
+        DispatchQueue.global(qos: .userInitiated).async {
+            [weak self] in
+            guard let image = ThumbnailStore.image(uuid: uuid)
+            else { return }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.faceImageView.image = image
+                self.faceImageView.isHidden = false
+                self.iconView.isHidden = true
+                self.nameLabel.isHidden = true
+                self.snapshot?.removeFromSuperview()
+                self.snapshot = nil
+            }
+        }
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -647,6 +656,8 @@ final class FloatingOrb: NSObject {
         refresh()
     }
 
+    private weak var cachedDock: UIView?
+
     private func refresh() {
         guard let manager else { return }
         // Keep the official dock collapsed and out of sight; the
@@ -655,7 +666,10 @@ final class FloatingOrb: NSObject {
             manager.setValue(true, forKey: "isCollapsed")
             EdgeDockAutoCollapse.notify(manager)
         }
-        Self.dockView(of: manager)?.isHidden = true
+        if cachedDock == nil {
+            cachedDock = Self.dockView(of: manager)
+        }
+        cachedDock?.isHidden = true
 
         let entries = RunningApps.shared.liveEntries()
         guard !entries.isEmpty, !CardSwitcher.shared.isOpen,

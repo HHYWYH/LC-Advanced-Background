@@ -151,19 +151,23 @@ enum ThumbnailStore {
     static func save(_ image: UIImage, uuid: String) {
         guard let data = image.jpegData(compressionQuality: 0.65)
         else { return }
-        var targets = directories()
-        if let home = ProcessInfo.processInfo.environment["HOME"] {
+        var targets = [ThumbnailStore.directory()]
+            .compactMap { $0 }
+        if let home = ProcessInfo.processInfo
+            .environment["HOME"] {
             targets.append(URL(fileURLWithPath: home)
-                .appendingPathComponent("Documents",
-                                        isDirectory: true))
+                .appendingPathComponent("Documents"))
         }
-        for directory in targets {
-            try? FileManager.default.createDirectory(
-                at: directory, withIntermediateDirectories: true)
-            try? data.write(
-                to: directory.appendingPathComponent(
-                    "\(uuid.uppercased()).jpg"),
-                options: [.atomic])
+        for dir in targets {
+            do {
+                try FileManager.default.createDirectory(
+                    at: dir, withIntermediateDirectories: true)
+                try data.write(
+                    to: dir.appendingPathComponent(
+                        "\(uuid.uppercased()).jpg"),
+                    options: .atomic)
+                return
+            } catch { continue }
         }
     }
 
