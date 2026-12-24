@@ -18,6 +18,7 @@ required = [
     "LCAdvancedBackgroundDylib/Bootstrap.m",
     "LCAdvancedBackgroundDylib/AdvancedBackground.swift",
     "LCAdvancedBackgroundDylib/CardSwitcher.swift",
+    "LCAdvancedBackgroundDylib/FloatingOrb.swift",
     "LCAdvancedBackgroundDylib/Thumbnails.swift",
     ".github/workflows/build-dylib.yml",
 ]
@@ -45,6 +46,7 @@ for needle in ["LCEdgeDockStart", "LP_HOME_PATH", "LC_HOME_PATH"]:
 # an extra closing brace once slipped through to CI undetected.
 for rel in ["LCAdvancedBackgroundDylib/AdvancedBackground.swift",
             "LCAdvancedBackgroundDylib/CardSwitcher.swift",
+    "LCAdvancedBackgroundDylib/FloatingOrb.swift",
             "LCAdvancedBackgroundDylib/Thumbnails.swift"]:
     text = (ROOT / rel).read_text(encoding="utf-8")
     text = re.sub(r'"(?:\\.|[^"\\])*"', '""', text)
