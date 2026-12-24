@@ -152,8 +152,11 @@ final class EdgeDockAutoCollapse: NSObject {
         else { return }
         try? fm.createDirectory(at: dir,
                                 withIntermediateDirectories: true)
-        try? fm.removeItem(atPath: dst)
-        try? fm.copyItem(atPath: src, toPath: dst)
+        let tmp = dst + ".tmp"
+        try? fm.removeItem(atPath: tmp)
+        guard (try? fm.copyItem(atPath: src, toPath: tmp)) != nil
+        else { return }
+        _ = rename(tmp, dst)
     }
 
     private static func dockManager() -> NSObject? {

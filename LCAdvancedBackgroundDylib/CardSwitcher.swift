@@ -88,12 +88,16 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         // captured at the tap instant; cards first show the
         // cached slot, then refresh in place when the new
         // capture lands. All minimized: no capture, old images.
-        if let front = RunningApps.shared.liveEntries().first(
-            where: { entry in
-                guard let view = entry.view else { return false }
-                return !view.isHidden && view.alpha > 0.01
-                    && view.window != nil
-            }) {
+        func zOrder(_ entry: RunningAppEntry) -> Int {
+            guard let view = entry.view, !view.isHidden,
+                  view.alpha > 0.01, view.window != nil
+            else { return -1 }
+            return view.superview?.subviews
+                .firstIndex(of: view) ?? -1
+        }
+        if let front = RunningApps.shared.liveEntries()
+            .max(by: { zOrder($0) < zOrder($1) }),
+           zOrder(front) >= 0 {
             ThumbnailStore.requestCapture(uuid: front.uuid)
         }
         buildUI(in: viewController.view)
@@ -577,8 +581,9 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
         let uuid = entry.uuid
         DispatchQueue.global(qos: .userInitiated).async {
             [weak self] in
-            guard let image = ThumbnailStore.image(uuid: uuid)
+            guard let raw = ThumbnailStore.image(uuid: uuid)
             else { return }
+            let image = raw.preparingForDisplay() ?? raw
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.faceImageView.image = image
@@ -690,6 +695,7 @@ final class FloatingOrb: NSObject {
     private var isDragging = false
     private weak var manager: NSObject?
     private let defaults = UserDefaults.standard
+    private var lastFrame = CGRect.null
     private var glass: UIVisualEffectView?
     private var button: UIButton?
     private var panel: UIWindow?
@@ -788,8 +794,17 @@ final class FloatingOrb: NSObject {
         let y = min(max(screen.height * CGFloat(yRatio)
                             - stripH / 2, 80),
                     screen.height - stripH - 84)
-        window.frame = CGRect(x: x, y: y,
-                              width: hitW, height: stripH)
+        let frame = CGRect(x: x, y: y,
+                           width: hitW, height: stripH)
+        guard frame != lastFrame else { return }
+        lastFrame = frame
+        window.frame = frame
+        applyStyle()
+    }
+
+
+    private func applyStyle() {
+        guard let window else { return }
         glass?.frame = CGRect(x: (hitW - stripW) / 2, y: 0,
                               width: stripW, height: stripH)
         let alpha = pref("LCAB.stripAlpha", 1)
@@ -806,7 +821,6 @@ final class FloatingOrb: NSObject {
         }
         button?.frame = window.bounds
     }
-
 
     @objc private func longPressed(
         _ gesture: UILongPressGestureRecognizer) {
@@ -851,6 +865,7 @@ final class FloatingOrb: NSObject {
                 guard let self, let slider else { return }
                 self.defaults.set(Double(slider.value), forKey: key)
                 self.positionWindow(in: scene)
+                self.applyStyle()
             }, for: .valueChanged)
             stack.addArrangedSubview(label)
             stack.addArrangedSubview(slider)
@@ -890,6 +905,7 @@ final class FloatingOrb: NSObject {
                 self.defaults.set(radius,
                                   forKey: "LCAB.stripRadius")
                 self.positionWindow(in: scene)
+                self.applyStyle()
                 self.panel?.isHidden = true
                 self.panel = nil
             }, for: .touchUpInside)
@@ -937,6 +953,7 @@ final class FloatingOrb: NSObject {
         switch gesture.state {
         case .began:
             isDragging = true
+            lastFrame = .null
         case .changed:
             isDragging = true
             window.center = CGPoint(
