@@ -137,11 +137,6 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
              #selector(backgroundTapped)),
         ]
         for (index, action) in actions.enumerated() {
-            // Pure transparent: no glass plate, icon+label only.
-            let glass = UIView()
-            glass.backgroundColor = .clear
-            glass.tag = 300 + index
-            root.addSubview(glass)
             let button = UIButton(type: .system)
             button.tag = 200 + index
             var config: UIButton.Configuration
@@ -165,7 +160,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             button.configuration = config
             button.addTarget(self, action: action.3,
                              for: .touchUpInside)
-            glass.addSubview(button)
+            root.addSubview(button)
         }
     }
 
@@ -252,10 +247,8 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         for index in 0..<3 {
             let x = (bounds.width - totalWidth) / 2
                 + CGFloat(index) * (buttonWidth + gap)
-            root.viewWithTag(300 + index)?.frame = CGRect(
-                x: x, y: barY, width: buttonWidth, height: buttonHeight)
             root.viewWithTag(200 + index)?.frame = CGRect(
-                x: 0, y: 0, width: buttonWidth, height: buttonHeight)
+                x: x, y: barY, width: buttonWidth, height: buttonHeight)
         }
     }
 
@@ -472,9 +465,6 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
         innerView.layer.cornerRadius = 28
         innerView.layer.masksToBounds = true
         innerView.backgroundColor = UIColor(white: 0.14, alpha: 1)
-        innerView.layer.borderWidth = 0.8
-        innerView.layer.borderColor = UIColor.white
-            .withAlphaComponent(0.25).cgColor
         layer.shadowColor = UIColor.black.cgColor
         layer.shadowOpacity = 0.45
         layer.shadowRadius = 24
@@ -559,7 +549,6 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
     }
 
     @objc private func cardTapped() { onTap?() }
-    @objc private func closeTapped() { animateOutAndClose() }
 
     /// Scale the scroll effects gave this card, captured when a
     /// vertical drag starts so dragging up does not snap the

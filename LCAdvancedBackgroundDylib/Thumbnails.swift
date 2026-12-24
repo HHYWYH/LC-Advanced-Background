@@ -102,7 +102,7 @@ enum ThumbnailStore {
                 }
             }
         }
-        return systemSnapshot(uuid: uuid)
+        return nil
     }
 
     /// UIKit's own app-switcher snapshot, written into the
@@ -135,89 +135,6 @@ enum ThumbnailStore {
         return roots.filter { seen.insert($0.path).inserted }
     }
 
-    /// Snapshot image files found under the guest container,
-    /// newest first; also feeds the diagnostics strip so a
-    /// screenshot shows whether any snapshot exists at all.
-    static func systemSnapshotCandidates(uuid: String) -> [URL] {
-        var candidates: [(Date, URL)] = []
-        for root in guestContainerRoots(uuid: uuid) {
-            for sub in ["Library/Caches/Snapshots",
-                        "Library/SplashBoard",
-                        "Library/Caches/SplashBoard"] {
-                let dir = root.appendingPathComponent(
-                    sub, isDirectory: true)
-                guard let enumerator = FileManager.default
-                    .enumerator(at: dir,
-                                includingPropertiesForKeys:
-                                    [.contentModificationDateKey])
-                else { continue }
-                for case let url as URL in enumerator {
-                    let ext = url.pathExtension.lowercased()
-                    guard ["png", "jpg", "jpeg", "ktx"]
-                        .contains(ext) else { continue }
-                    let date = (try? url.resourceValues(
-                        forKeys: [.contentModificationDateKey]))?
-                        .contentModificationDate ?? .distantPast
-                    candidates.append((date, url))
-                }
-            }
-        }
-        return candidates.sorted(by: { $0.0 > $1.0 }).map(\.1)
-    }
-
-    static func systemSnapshot(uuid: String) -> UIImage? {
-        for url in systemSnapshotCandidates(uuid: uuid) {
-            if let data = try? Data(contentsOf: url),
-               let image = UIImage(data: data),
-               !ThumbnailCapture.isUniformImage(image) {
-                return image
-            }
-        }
-        return nil
-    }
-
-    static func status(uuid: String) -> String? {
-        var candidates = directories()
-        candidates += guestContainerRoots(uuid: uuid).map {
-            $0.appendingPathComponent("Documents",
-                                      isDirectory: true)
-        }
-        if let group = appGroupPath() {
-            candidates.append(group.appendingPathComponent(
-                "LiveContainer/Data/Application/\(uuid.uppercased())"
-                + "/Documents", isDirectory: true))
-            candidates.append(group.appendingPathComponent(
-                "LiveContainer/Data/\(uuid.uppercased())/Documents",
-                isDirectory: true))
-        }
-        for directory in candidates {
-            let url = directory.appendingPathComponent(
-                "\(uuid.uppercased()).status.txt")
-            if let text = try? String(contentsOf: url,
-                                       encoding: .utf8) {
-                return text
-            }
-        }
-        return nil
-    }
-
-    static func writeStatus(_ text: String, uuid: String) {
-        var targets = directories()
-        if let home = ProcessInfo.processInfo.environment["HOME"] {
-            targets.append(URL(fileURLWithPath: home)
-                .appendingPathComponent("Documents",
-                                        isDirectory: true))
-        }
-        for directory in targets {
-            try? FileManager.default.createDirectory(
-                at: directory, withIntermediateDirectories: true)
-            try? text.write(
-                to: directory.appendingPathComponent(
-                    "\(uuid.uppercased()).status.txt"),
-                atomically: true, encoding: .utf8)
-        }
-    }
-
     static func delete(uuid: String) {
         var dirs = directories()
         dirs += guestContainerRoots(uuid: uuid).map {
@@ -228,17 +145,6 @@ enum ThumbnailStore {
             try? FileManager.default.removeItem(at: directory
                 .appendingPathComponent(
                     "\(uuid.uppercased()).jpg"))
-        }
-    }
-
-    static func purgeAll() {
-        for directory in directories() {
-            let files = (try? FileManager.default
-                .contentsOfDirectory(atPath: directory.path)) ?? []
-            for file in files where file.hasSuffix(".jpg") {
-                try? FileManager.default.removeItem(
-                    at: directory.appendingPathComponent(file))
-            }
         }
     }
 
@@ -302,8 +208,6 @@ final class ThumbnailCapture: NSObject {
         started = true
         uuid = Self.dataUUID()
         guard let uuid else { return }
-        ThumbnailStore.writeStatus(
-            "已注入,等待捕获 uuid=\(uuid.prefix(8))", uuid: uuid)
 
         // Capture on demand: the host posts a Darwin notification
         // the instant the entry strip is tapped, and only the
@@ -323,12 +227,6 @@ final class ThumbnailCapture: NSObject {
             nil, .deliverImmediately)
         // Periodic refresh keeps the slot current even if a
         // trigger is missed; overwritten in place each time.
-    }
-
-    @objc private func captureSoon() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
-            self?.capture()
-        }
     }
 
     func capture() {
@@ -362,13 +260,6 @@ final class ThumbnailCapture: NSObject {
                 captured = layerImage
             }
         }
-        ThumbnailStore.writeStatus(
-            "已注入 uuid=\(uuid.prefix(8)) 窗口"
-            + "\(Int(window.bounds.width))x"
-            + "\(Int(window.bounds.height)) "
-            + (Self.isUniformImage(captured)
-               ? "截图空白" : "截图正常已写入"),
-            uuid: uuid)
         guard !Self.isUniformImage(captured) else { return }
         ThumbnailStore.save(captured, uuid: uuid)
     }
