@@ -98,7 +98,12 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         if let front = RunningApps.shared.liveEntries()
             .max(by: { zOrder($0) < zOrder($1) }),
            zOrder(front) >= 0,
-           !EdgeDockAutoCollapse.windowedUUIDs.contains(front.uuid) {
+           !EdgeDockAutoCollapse.windowedUUIDs.contains(front.uuid),
+           front.view.map({ v in
+               guard let host = v.superview else { return false }
+               return v.frame.width >= host.bounds.width * 0.95
+                   && v.frame.height >= host.bounds.height * 0.95
+           }) ?? false {
             // Windowed captures are cropped to the window
             // aspect and would spoil the card; keep the last
             // full-screen thumbnail instead.
@@ -389,10 +394,32 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         } else {
             EdgeDockAutoCollapse.windowedUUIDs.remove(entry.uuid)
         }
+        if enteringWindow, let bounds = view.superview?.bounds {
+            // Apps launch maximized, so originalFrame is the
+            // full screen; reset it to the official default
+            // window size (320x480 + 44 bar, centered) so
+            // window mode actually shrinks.
+            let size = bounds.width > bounds.height
+                ? CGSize(width: 480, height: 320 + 44)
+                : CGSize(width: 320, height: 480 + 44)
+            let frame = CGRect(
+                x: (bounds.width - size.width) / 2,
+                y: (bounds.height - size.height) / 2,
+                width: size.width, height: size.height)
+            controller.setValue(NSValue(cgRect: frame),
+                                forKey: "originalFrame")
+        }
         switchTo(entry)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
             [weak self] in
             _ = controller.perform(maximize)
+            // No traffic-light buttons: minimize/close live
+            // in the card switcher, fullscreen toggle is the
+            // card long press.
+            if let vc = controller as? UIViewController {
+                vc.navigationItem.rightBarButtonItems = nil
+                vc.navigationItem.leftBarButtonItems = nil
+            }
             guard let manager = self?.manager else { return }
             if enteringWindow {
                 // Un-collapse (dock view stays hidden by
