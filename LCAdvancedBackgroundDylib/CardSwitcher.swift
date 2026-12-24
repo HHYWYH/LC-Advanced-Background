@@ -23,6 +23,11 @@ enum L10n {
     static var closeAll: String {
         isChinese ? "全部关闭" : "Close All"
     }
+    static var width: String { isChinese ? "宽度" : "Width" }
+    static var height: String { isChinese ? "高度" : "Height" }
+    static var opacity: String {
+        isChinese ? "透明度" : "Opacity"
+    }
 }
 
 
@@ -45,6 +50,13 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     private var entries: [RunningAppEntry] = []
 
     private override init() { super.init() }
+
+    private func pref(_ key: String, _ def: Double) -> CGFloat {
+        CGFloat(defaults.object(forKey: key) as? Double ?? def)
+    }
+    private var stripW: CGFloat { pref("LCAB.stripW", 20) }
+    private var stripH: CGFloat { pref("LCAB.stripH", 96) }
+    private var hitW: CGFloat { max(34, stripW + 14) }
 
     // MARK: - Presentation
 
@@ -674,10 +686,20 @@ final class FloatingOrb: NSObject {
     private var isDragging = false
     private weak var manager: NSObject?
     private let defaults = UserDefaults.standard
+    private var glass: UIVisualEffectView?
+    private var button: UIButton?
+    private var panel: UIWindow?
     private let sideKey = "LCAdvancedBackground.stripOnRight"
     private let yKey = "LCAdvancedBackground.stripYRatio"
 
     private override init() { super.init() }
+
+    private func pref(_ key: String, _ def: Double) -> CGFloat {
+        CGFloat(defaults.object(forKey: key) as? Double ?? def)
+    }
+    private var stripW: CGFloat { pref("LCAB.stripW", 20) }
+    private var stripH: CGFloat { pref("LCAB.stripH", 96) }
+    private var hitW: CGFloat { max(34, stripW + 14) }
 
     func start(manager: NSObject) {
         self.manager = manager
@@ -744,7 +766,11 @@ final class FloatingOrb: NSObject {
                          for: .touchUpInside)
         button.addGestureRecognizer(UIPanGestureRecognizer(
             target: self, action: #selector(panned(_:))))
+        button.addGestureRecognizer(UILongPressGestureRecognizer(
+            target: self, action: #selector(longPressed(_:))))
         viewController.view.addSubview(button)
+        self.glass = glass
+        self.button = button
 
         strip.rootViewController = viewController
         window = strip
@@ -755,10 +781,75 @@ final class FloatingOrb: NSObject {
         let screen = scene.coordinateSpace.bounds
         let onRight = defaults.object(forKey: sideKey) as? Bool ?? true
         let yRatio = defaults.object(forKey: yKey) as? Double ?? 0.55
-        let x = onRight ? screen.width - 34 : 0
-        let y = min(max(screen.height * CGFloat(yRatio) - 48, 80),
-                    screen.height - 180)
-        window.frame = CGRect(x: x, y: y, width: 34, height: 96)
+        let x = onRight ? screen.width - hitW : 0
+        let y = min(max(screen.height * CGFloat(yRatio)
+                            - stripH / 2, 80),
+                    screen.height - stripH - 84)
+        window.frame = CGRect(x: x, y: y,
+                              width: hitW, height: stripH)
+        glass?.frame = CGRect(x: (hitW - stripW) / 2, y: 0,
+                              width: stripW, height: stripH)
+        glass?.alpha = pref("LCAB.stripAlpha", 1)
+        button?.frame = window.bounds
+    }
+
+
+    @objc private func longPressed(
+        _ gesture: UILongPressGestureRecognizer) {
+        guard gesture.state == .began, panel == nil,
+              let scene = window?.windowScene else { return }
+        let panelWindow = UIWindow(windowScene: scene)
+        panelWindow.windowLevel = .alert - 1
+        let vc = UIViewController()
+        let bg = UIButton(
+            frame: vc.view.bounds,
+            primaryAction: UIAction { [weak self] _ in
+                self?.panel?.isHidden = true
+                self?.panel = nil
+            })
+        bg.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        bg.backgroundColor = UIColor.black.withAlphaComponent(0.2)
+        vc.view.addSubview(bg)
+
+        let stack = UIStackView()
+        stack.axis = .vertical
+        stack.spacing = 8
+        let rows: [(String, String, Double, Float, Float)] = [
+            (L10n.width, "LCAB.stripW", 20, 8, 32),
+            (L10n.height, "LCAB.stripH", 96, 56, 180),
+            (L10n.opacity, "LCAB.stripAlpha", 1, 0.2, 1),
+        ]
+        for (title, key, def, lo, hi) in rows {
+            let label = UILabel()
+            label.text = title
+            let slider = UISlider()
+            slider.minimumValue = lo
+            slider.maximumValue = hi
+            slider.value = Float(pref(key, def))
+            slider.addAction(UIAction { [weak self, weak slider] _ in
+                guard let self, let slider else { return }
+                self.defaults.set(Double(slider.value), forKey: key)
+                self.positionWindow(in: scene)
+            }, for: .valueChanged)
+            stack.addArrangedSubview(label)
+            stack.addArrangedSubview(slider)
+        }
+
+        let card = Self.makeGlass(radius: 24)
+        let size = vc.view.bounds.size
+        card.frame = CGRect(x: (size.width - 280) / 2,
+                            y: (size.height - 220) / 2,
+                            width: 280, height: 220)
+        card.autoresizingMask = [.flexibleTopMargin,
+                                 .flexibleBottomMargin,
+                                 .flexibleLeftMargin,
+                                 .flexibleRightMargin]
+        stack.frame = card.bounds.insetBy(dx: 20, dy: 20)
+        card.contentView.addSubview(stack)
+        vc.view.addSubview(card)
+        panelWindow.rootViewController = vc
+        panelWindow.isHidden = false
+        panel = panelWindow
     }
 
     @objc private func tapped() {
