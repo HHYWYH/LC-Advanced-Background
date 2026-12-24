@@ -272,13 +272,19 @@ final class FloatingOrb: NSObject {
     }
 
     @objc private func tapped() {
+        // While the settings panel is open, tapping the strip
+        // closes it instead of opening the switcher.
+        if panel != nil {
+            closePanel()
+            return
+        }
         guard let manager else { return }
         window?.isHidden = true
         CardSwitcher.shared.show(manager: manager)
     }
 
     @objc private func panned(_ gesture: UIPanGestureRecognizer) {
-        guard let window else { return }
+        guard panel == nil, let window else { return }
         let translation = gesture.translation(in: nil)
         switch gesture.state {
         case .began:
