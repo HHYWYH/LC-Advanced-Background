@@ -35,6 +35,9 @@ enum L10n {
         isChinese ? "圆形" : "Circle"
     }
     static var presetBar: String { isChinese ? "长条" : "Bar" }
+    static var cornerRadius: String {
+        isChinese ? "圆角" : "Corner Radius"
+    }
 }
 
 
@@ -827,6 +830,7 @@ final class FloatingOrb: NSObject {
             (L10n.width, "LCAB.stripW", 20, 8, 48),
             (L10n.height, "LCAB.stripH", 96, 56, 180),
             (L10n.opacity, "LCAB.stripAlpha", 1, 0.2, 1.8),
+            (L10n.cornerRadius, "LCAB.stripRadius", 10, 0, 24),
         ]
         for (title, key, def, lo, hi) in rows {
             let label = UILabel()
@@ -868,12 +872,9 @@ final class FloatingOrb: NSObject {
                 equalToConstant: shapeW).isActive = true
             shape.heightAnchor.constraint(
                 equalToConstant: shapeH).isActive = true
-            let name = UILabel()
-            name.text = title
-            name.font = .systemFont(ofSize: 12)
             item.addArrangedSubview(shape)
-            item.addArrangedSubview(name)
             let tap = UIButton(type: .custom)
+            tap.accessibilityLabel = title
             tap.addAction(UIAction { [weak self] _ in
                 guard let self else { return }
                 self.defaults.set(w, forKey: "LCAB.stripW")
@@ -902,8 +903,8 @@ final class FloatingOrb: NSObject {
         let card = Self.makeGlass(radius: 24)
         let size = vc.view.bounds.size
         card.frame = CGRect(x: (size.width - 280) / 2,
-                            y: (size.height - 300) / 2,
-                            width: 280, height: 300)
+                            y: (size.height - 340) / 2,
+                            width: 280, height: 340)
         card.autoresizingMask = [.flexibleTopMargin,
                                  .flexibleBottomMargin,
                                  .flexibleLeftMargin,
