@@ -28,3 +28,36 @@ LC 打不开或 Dock 异常时：用「文件」App 进入 LiveContainer 的 `Do
 - 只在 LiveContainer 本体进程生效，guest 应用内零开销；
 - 不联网、不收集数据；
 - 依赖 LiveContainer 内部类 `MultitaskDockManager`，LC 大版本更新后可能需要适配。
+
+---
+
+# LC Advanced Background (English)
+
+When you open a multitask app in LiveContainer, the official sidebar (Dock) and top window bar **never appear** — the app opens full-screen right away.
+
+In their place, a **transparent liquid-glass strip** sits at the screen edge (draggable to either side, position remembered). Tap it to open a **card switcher** modeled on the iOS app switcher: swipe horizontally through running apps, the centered card is highlighted, with the current app's icon and name on top. Tap a card to switch, swipe a card up to close that app, and use the bottom liquid-glass buttons — **Minimize / Clear / Back** (Clear asks for confirmation). The official Dock can only switch/minimize; closing apps is what this plugin adds.
+
+Card thumbnails are captured by the plugin copy inside the frontmost app the instant you tap the strip (the app's own screen, no sidebar), one cache slot per app, refreshed on each entry; if capture fails, the card falls back to the app icon.
+
+LiveContainer has no such setting: the Dock starts expanded and its collapsed state is not saved (upstream issue #1785 requests this). This plugin does not reimplement the sidebar; it drives the official Dock's collapsed state from inside the LiveContainer process.
+
+## Install
+
+1. Download `LCAdvancedBackground.dylib` from the Release;
+2. Import it into the root of LiveContainer's **Modules** page (not a subfolder) and tap **Sign**;
+3. Enable **Inject into LiveContainer itself** (`LCLoadTweaksToSelf`) in developer settings;
+4. Fully restart LiveContainer.
+
+Enabling "Launch maximized" in LiveContainer's multitask settings is recommended, so apps open full-screen with the Dock and window bar hidden.
+
+Note: the plugin only takes effect in the main LiveContainer instance. LC2/LC3 are launcher-only and have no Modules page or self-injection switch, so it cannot run there. Classic (non-multitask) launches are unaffected.
+
+## Rescue
+
+If LiveContainer won't open or the Dock misbehaves: use the Files app to open LiveContainer's `Documents/Tweaks`, rename `LCAdvancedBackground.dylib` to `LCAdvancedBackground.dylib.disabled` or delete it, then reopen LC. Note: the plugin mirrors a copy into the App Group's `LiveContainer/Tweaks` for shared apps — delete that copy too, or shared apps will keep loading it. Also make sure TweakLoader is not disabled in app settings (`dontInjectTweakLoader`/`dontLoadTweakLoader`), otherwise guests won't load the plugin and cards will have no thumbnails.
+
+## Notes
+
+- UI language follows the system: Chinese on Chinese devices, English otherwise;
+- No network access, no data collection;
+- Depends on LiveContainer's internal `MultitaskDockManager` class; a major LC update may require adaptation.
