@@ -28,6 +28,13 @@ enum L10n {
     static var opacity: String {
         isChinese ? "透明度" : "Opacity"
     }
+    static var presetSquare: String {
+        isChinese ? "方块" : "Square"
+    }
+    static var presetCircle: String {
+        isChinese ? "圆形" : "Circle"
+    }
+    static var presetBar: String { isChinese ? "长条" : "Bar" }
 }
 
 
@@ -782,7 +789,16 @@ final class FloatingOrb: NSObject {
                               width: hitW, height: stripH)
         glass?.frame = CGRect(x: (hitW - stripW) / 2, y: 0,
                               width: stripW, height: stripH)
-        glass?.alpha = pref("LCAB.stripAlpha", 1)
+        let alpha = pref("LCAB.stripAlpha", 1)
+        glass?.alpha = min(alpha, 1)
+        // Above 1 the slider adds tint instead, so the strip
+        // can get more opaque than plain glass.
+        glass?.contentView.backgroundColor = UIColor.label
+            .withAlphaComponent(max(alpha - 1, 0) * 0.5)
+        if #available(iOS 26.0, *) {
+            glass?.cornerConfiguration = .corners(
+                radius: .fixed(pref("LCAB.stripRadius", 10)))
+        }
         button?.frame = window.bounds
     }
 
@@ -808,9 +824,9 @@ final class FloatingOrb: NSObject {
         stack.axis = .vertical
         stack.spacing = 8
         let rows: [(String, String, Double, Float, Float)] = [
-            (L10n.width, "LCAB.stripW", 20, 8, 32),
+            (L10n.width, "LCAB.stripW", 20, 8, 48),
             (L10n.height, "LCAB.stripH", 96, 56, 180),
-            (L10n.opacity, "LCAB.stripAlpha", 1, 0.2, 1),
+            (L10n.opacity, "LCAB.stripAlpha", 1, 0.2, 1.8),
         ]
         for (title, key, def, lo, hi) in rows {
             let label = UILabel()
@@ -828,11 +844,66 @@ final class FloatingOrb: NSObject {
             stack.addArrangedSubview(slider)
         }
 
+        let presetRow = UIStackView()
+        presetRow.axis = .horizontal
+        presetRow.spacing = 16
+        presetRow.distribution = .fillEqually
+        let presets: [(String, Double, Double, Double,
+                       CGFloat, CGFloat)] = [
+            (L10n.presetSquare, 44, 44, 12, 30, 30),
+            (L10n.presetCircle, 44, 44, 22, 30, 30),
+            (L10n.presetBar, 20, 96, 10, 14, 36),
+        ]
+        for (title, w, h, radius, shapeW, shapeH) in presets {
+            let item = UIStackView()
+            item.axis = .vertical
+            item.spacing = 4
+            item.alignment = .center
+            let shape = UIView()
+            shape.backgroundColor = UIColor.label
+                .withAlphaComponent(0.35)
+            shape.layer.cornerRadius = radius * shapeW / CGFloat(w)
+            shape.translatesAutoresizingMaskIntoConstraints = false
+            shape.widthAnchor.constraint(
+                equalToConstant: shapeW).isActive = true
+            shape.heightAnchor.constraint(
+                equalToConstant: shapeH).isActive = true
+            let name = UILabel()
+            name.text = title
+            name.font = .systemFont(ofSize: 12)
+            item.addArrangedSubview(shape)
+            item.addArrangedSubview(name)
+            let tap = UIButton(type: .custom)
+            tap.addAction(UIAction { [weak self] _ in
+                guard let self else { return }
+                self.defaults.set(w, forKey: "LCAB.stripW")
+                self.defaults.set(h, forKey: "LCAB.stripH")
+                self.defaults.set(radius,
+                                  forKey: "LCAB.stripRadius")
+                self.positionWindow(in: scene)
+                self.panel?.isHidden = true
+                self.panel = nil
+            }, for: .touchUpInside)
+            item.addSubview(tap)
+            tap.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                tap.leadingAnchor.constraint(
+                    equalTo: item.leadingAnchor),
+                tap.trailingAnchor.constraint(
+                    equalTo: item.trailingAnchor),
+                tap.topAnchor.constraint(equalTo: item.topAnchor),
+                tap.bottomAnchor.constraint(
+                    equalTo: item.bottomAnchor),
+            ])
+            presetRow.addArrangedSubview(item)
+        }
+        stack.addArrangedSubview(presetRow)
+
         let card = Self.makeGlass(radius: 24)
         let size = vc.view.bounds.size
         card.frame = CGRect(x: (size.width - 280) / 2,
-                            y: (size.height - 220) / 2,
-                            width: 280, height: 220)
+                            y: (size.height - 300) / 2,
+                            width: 280, height: 300)
         card.autoresizingMask = [.flexibleTopMargin,
                                  .flexibleBottomMargin,
                                  .flexibleLeftMargin,
