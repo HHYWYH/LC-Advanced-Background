@@ -152,11 +152,17 @@ final class EdgeDockAutoCollapse: NSObject {
         else { return }
         try? fm.createDirectory(at: dir,
                                 withIntermediateDirectories: true)
+        // Write to a temp file first, then atomically replace,
+        // so a kill mid-copy cannot leave a truncated dylib in
+        // the shared folder. The .tmp suffix keeps it from
+        // being loaded as a tweak.
         let tmp = dst + ".tmp"
         try? fm.removeItem(atPath: tmp)
-        guard (try? fm.copyItem(atPath: src, toPath: tmp)) != nil
-        else { return }
-        _ = rename(tmp, dst)
+        do { try fm.copyItem(atPath: src, toPath: tmp) }
+        catch { return }
+        if rename(tmp, dst) != 0 {
+            try? fm.removeItem(atPath: tmp)
+        }
     }
 
     private static func dockManager() -> NSObject? {
