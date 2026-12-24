@@ -378,6 +378,11 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                   .takeUnretainedValue() as? NSObject,
               controller.responds(to: maximize) else { return }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        if EdgeDockAutoCollapse.windowedUUIDs.contains(entry.uuid) {
+            EdgeDockAutoCollapse.windowedUUIDs.remove(entry.uuid)
+        } else {
+            EdgeDockAutoCollapse.windowedUUIDs.insert(entry.uuid)
+        }
         switchTo(entry)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
             _ = controller.perform(maximize)
@@ -415,6 +420,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     /// Terminate the guest via its window controller's official
     /// close path (same as the window bar's ✕ button).
     private func terminate(_ entry: RunningAppEntry) {
+        EdgeDockAutoCollapse.windowedUUIDs.remove(entry.uuid)
         guard let view = entry.view else { return }
         let delegateSelector = NSSelectorFromString("_viewDelegate")
         if view.responds(to: delegateSelector),
