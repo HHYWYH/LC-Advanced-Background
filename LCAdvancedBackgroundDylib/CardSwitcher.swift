@@ -404,14 +404,9 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         switchTo(entry)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
             _ = controller.perform(maximize)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                if wasMax {
-                    // Upstream doesn't refresh layout when
-                    // shrinking from full screen; the bar
-                    // height stays 0 until rotation.
-                    _ = controller.perform(NSSelectorFromString(
-                        "updateVerticalConstraints"))
-                }
+            if wasMax {
+                Self.finishShrink(controller, entry: entry)
+            } else {
                 Self.styleWindowBar(controller, entry: entry)
             }
         }
@@ -430,6 +425,33 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                   as? UINavigationBar
         else { return }
         if bar.isHidden || bar.frame.height < 1 {
+            _ = controller.perform(NSSelectorFromString(
+                "updateVerticalConstraints"))
+            styleWindowBar(controller, entry: entry)
+        }
+    }
+
+    private static func finishShrink(_ controller: NSObject,
+                                     entry: RunningAppEntry,
+                                     tries: Int = 10) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            guard let view = entry.view,
+                  let window = view.window else { return }
+            if isMaximized(view) {
+                if tries > 0 {
+                    finishShrink(controller, entry: entry,
+                                 tries: tries - 1)
+                }
+                return
+            }
+            guard let original = (controller.value(
+                forKey: "originalFrame") as? NSValue)?
+                .cgRectValue else { return }
+            let maxF = window.frame.inset(by: window.safeAreaInsets)
+            view.frame = CGRect(
+                x: maxF.midX - original.width / 2,
+                y: maxF.midY - original.height / 2,
+                width: original.width, height: original.height)
             _ = controller.perform(NSSelectorFromString(
                 "updateVerticalConstraints"))
             styleWindowBar(controller, entry: entry)
@@ -455,10 +477,28 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         vc.title = nil
         nav.title = nil
         if #available(iOS 26.0, *) {
-            for item in (nav.leftBarButtonItems ?? [])
-                + (nav.rightBarButtonItems ?? []) {
-                item.sharesBackground = false
-                item.tintColor = .label
+            let items = (nav.leftBarButtonItems ?? [])
+                + (nav.rightBarButtonItems ?? [])
+            for item in items where item.customView == nil {
+                guard let action = item.action else { continue }
+                var config = UIButton.Configuration.glass()
+                config.image = item.image
+                config.baseForegroundColor = .label
+                config.contentInsets = .zero
+                config.cornerStyle = .capsule
+                let button = UIButton(configuration: config)
+                button.widthAnchor.constraint(
+                    equalToConstant: 30).isActive = true
+                button.heightAnchor.constraint(
+                    equalToConstant: 30).isActive = true
+                button.addAction(UIAction {
+                    [weak target = item.target] _ in
+                    guard let target else { return }
+                    UIApplication.shared.sendAction(
+                        action, to: target, from: nil, for: nil)
+                }, for: .touchUpInside)
+                item.hidesSharedBackground = true
+                item.customView = button
             }
         }
         // Bottom-bar mode puts buttons on the left; only add
@@ -518,58 +558,6 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                .takeUnretainedValue() as? NSObject {
             let closeSelector = NSSelectorFromString("closeWindow")
             if controller.responds(to: closeSelector) {
-                // Our closes skip the upstream CurlUp exit
-                // entirely: register our own finish work before
-                // closeWindow (the exit callback is synchronous
-                // when the process is already dead), and the
-                // hook runs it instead of the original.
-                let manager = self.manager
-                let uuid = entry.uuid
-                CloseHook.pending[ObjectIdentifier(controller)] = {
-                    _ = manager?.perform(
-                        NSSelectorFromString("removeRunningApp:"),
-                        with: uuid)
-                    view.removeFromSuperview()
-                }
-                view.isHidden = true
-                _ = controller.perform(closeSelector)
-                ThumbnailStore.delete(uuid: entry.uuid)
-                SwitcherCardView.snapshots[entry.uuid] = nil
-                return
-            }
-        }
-        if let manager {
-            let selector = NSSelectorFromString("removeRunningApp:")
-            if manager.responds(to: selector) {
-                _ = manager.perform(selector, with: entry.uuid)
-            }
-        }
-        view.removeFromSuperview()
-    }
-
-    @objc private func clearAllTapped() {
-        let entries = RunningApps.shared.liveEntries()
-        guard !entries.isEmpty, let rootViewController else { return }
-        let alert = UIAlertController(
-            title: L10n.clearAllTitle,
-            message: L10n.clearAllMessage(count: entries.count),
-            preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: L10n.cancel, style: .cancel))
-        alert.addAction(UIAlertAction(
-            title: L10n.closeAll, style: .destructive) { [weak self] _ in
-            guard let self else { return }
-            // iOS-style clear: every card slides straight up and
-            // fades out (staggered), then the switcher leaves
-            // without its own fade. No page-flip animation.
-            self.scrollView?.isUserInteractionEnabled = false
-            let cards = self.cards
-            for (index, card) in cards.enumerated() {
-                UIView.animate(
-                    withDuration: 0.3,
-                    delay: Double(index) * 0.05,
-                    options: [.curveEaseIn]) {
-                    card.animateUpAndOut()
-                }
             }
             let total = 0.3 + Double(max(cards.count - 1, 0)) * 0.05
             DispatchQueue.main.asyncAfter(deadline: .now() + total) {

@@ -111,6 +111,7 @@ final class EdgeDockAutoCollapse: NSObject {
         self.manager = manager
         Self.collapse(manager)
         Self.installHooks(on: type(of: manager))
+        CloseHook.manager = manager
         CloseHook.install()
         Self.mirrorToGroup()
         FloatingOrb.shared.start(manager: manager)
@@ -289,7 +290,7 @@ final class EdgeDockHook: NSObject {
 /// can be hooked: run the original without animation, official
 /// cleanup unchanged.
 enum CloseHook {
-    static var pending: [ObjectIdentifier: () -> Void] = [:]
+    static weak var manager: NSObject?
     private static var installed = false
 
     static func install() {
@@ -308,13 +309,24 @@ enum CloseHook {
             method_getImplementation(m), to: Fn.self)
         let block: @convention(block) (AnyObject, AnyObject?)
             -> Void = { me, vc in
-            if let finish = pending.removeValue(
-                forKey: ObjectIdentifier(me)) {
-                NSLog("[LCAB] exit handled without curl")
-                finish()
-            } else {
-                original(me, sel, vc)
-            }
+            // Every manual close sets isAppTerminationRequested
+            // upstream; handle those ourselves to skip CurlUp.
+            guard let c = me as? UIViewController,
+                  c.value(forKey: "isAppTerminationRequested")
+                      as? Bool == true,
+                  let uuid = (c.value(forKey: "dataUUID")
+                      as? String)
+                      ?? (c.value(forKey: "dataUUID") as? UUID)?
+                          .uuidString
+            else { original(me, sel, vc); return }
+            NSLog("[LCAB] exit handled without curl")
+            c.view.isHidden = true
+            _ = manager?.perform(
+                NSSelectorFromString("removeRunningApp:"),
+                with: uuid)
+            c.view.removeFromSuperview()
+            ThumbnailStore.delete(uuid: uuid)
+            SwitcherCardView.snapshots[uuid] = nil
         }
         method_setImplementation(
             m, imp_implementationWithBlock(block))
