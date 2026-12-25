@@ -6,6 +6,7 @@ enum StripKey {
     static let height = "LCAB.stripH"
     static let alpha = "LCAB.stripAlpha"
     static let radius = "LCAB.stripRadius"
+    static let tintButtons = "LCAB.tintButtons"
 }
 
 // MARK: - Edge strip entry (our own control, not the dock's)
@@ -256,11 +257,30 @@ final class FloatingOrb: NSObject {
         }
         stack.addArrangedSubview(presetRow)
 
+        let tintRow = UIStackView()
+        tintRow.axis = .horizontal
+        tintRow.alignment = .center
+        let tintLabel = UILabel()
+        tintLabel.text = L10n.tintButtons
+        tintLabel.font = .systemFont(ofSize: 15)
+        let tintSwitch = UISwitch()
+        tintSwitch.isOn = defaults.object(
+            forKey: StripKey.tintButtons) as? Bool ?? true
+        tintSwitch.addAction(UIAction { [weak self,
+                                         weak tintSwitch] _ in
+            guard let self, let tintSwitch else { return }
+            self.defaults.set(tintSwitch.isOn,
+                              forKey: StripKey.tintButtons)
+        }, for: .valueChanged)
+        tintRow.addArrangedSubview(tintLabel)
+        tintRow.addArrangedSubview(tintSwitch)
+        stack.addArrangedSubview(tintRow)
+
         let card = Self.makeGlass(radius: 24)
         let size = vc.view.bounds.size
         card.frame = CGRect(x: (size.width - 280) / 2,
                             y: (size.height - 340) / 2,
-                            width: 280, height: 340)
+                            width: 280, height: 390)
         card.autoresizingMask = [.flexibleTopMargin,
                                  .flexibleBottomMargin,
                                  .flexibleLeftMargin,

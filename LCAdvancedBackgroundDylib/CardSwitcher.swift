@@ -35,6 +35,9 @@ enum L10n {
         isChinese ? "圆形" : "Circle"
     }
     static var presetBar: String { isChinese ? "长条" : "Bar" }
+    static var tintButtons: String {
+        isChinese ? "按钮颜色跟随图标" : "Button color follows icon"
+    }
     static var cornerRadius: String {
         isChinese ? "圆角" : "Corner Radius"
     }
@@ -527,8 +530,12 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         if #available(iOS 26.0, *) {
             let items = (nav.leftBarButtonItems ?? [])
                 + (nav.rightBarButtonItems ?? [])
-            let base = AppIconLoader.icon(appName: entry.name)
-                .map { tint(for: $0) } ?? .label
+            let tintOn = UserDefaults.standard.object(
+                forKey: StripKey.tintButtons) as? Bool ?? true
+            let base = tintOn
+                ? (AppIconLoader.icon(appName: entry.name)
+                    .map { tint(for: $0) } ?? .label)
+                : .black
             let color = base.resolvedColor(
                 with: (controller as? UIViewController)?.traitCollection ?? .current)
             NSLog("[LCAB] tint \(entry.name): \(color)")
