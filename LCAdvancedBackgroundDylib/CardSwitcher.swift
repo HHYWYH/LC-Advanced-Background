@@ -587,10 +587,10 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         alert.addAction(UIAlertAction(
             title: L10n.cancel, style: .cancel))
         alert.addAction(UIAlertAction(
-            title: L10n.clearAll, style: .destructive) { [weak self] _ in
+            title: L10n.closeAll, style: .destructive) { [weak self] _ in
             guard let self else { return }
             for card in cards {
-                card.animateClose()
+                card.animateUpAndOut()
             }
             let total = 0.3 + Double(max(cards.count - 1, 0)) * 0.05
             DispatchQueue.main.asyncAfter(deadline: .now() + total) {
@@ -601,7 +601,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                 self.dismiss(animated: false)
             }
         })
-        rootViewController.present(alert, animated: true)
+        rootViewController?.present(alert, animated: true)
     }
 
     @objc private func minimizeAllTapped() {
