@@ -1,8 +1,12 @@
 # LC高级后台
 
+![演示](docs/demo.gif)
+
 打开多任务应用时，让 LiveContainer 官方侧栏（Dock）和顶栏（窗口栏）**自动收起**，只留右下角的蓝色展开按钮，应用直接全屏；再打开下一个多任务应用时会再次自动收起。
 
 官方侧栏保持收起并隐藏，取而代之的是屏幕边缘一条**透明液态玻璃圆角细条**（可拖动换边、记位置）。点它弹出**卡片式切换器**（仿 iOS 系统后台）：横向滑动浏览运行中的应用卡片，居中卡片放大、两侧缩小变淡，顶部显示当前应用图标与名称；点按切换，上滑卡片或点 ✕ 关闭该应用；底部液态玻璃栏提供「最小化 / 收起 / 清理」（清理需二次确认），点空白处收回。官方侧栏的图标只能切换/最小化、无法关闭应用，这是补上的那块。
+
+**长按卡片**可把应用切换为可拖动、可缩放的窗口模式（顶栏左侧应用图标，右侧三个独立液态玻璃按钮，点最大化回全屏，关闭无翻页动画）。长按细条打开设置面板，可调细条宽高、透明度、圆角和预设形状；预设行右侧的彩色取色盘是**按钮取色开关**，开启时窗口按钮颜色跟随应用图标背景色，关闭时为黑色，切换即时生效。
 
 卡片缩略图在点细条的瞬间由当前应用内的插件副本自截（不带侧栏的应用自身画面），每个应用一个缓存槽、每次进入覆盖更新；截不到时降级为应用图标卡面。
 
@@ -27,7 +31,8 @@ LC 打不开或 Dock 异常时：用「文件」App 进入 LiveContainer 的 `Do
 
 - 只在 LiveContainer 本体进程生效，guest 应用内零开销；
 - 不联网、不收集数据；
-- 依赖 LiveContainer 内部类 `MultitaskDockManager`，LC 大版本更新后可能需要适配。
+- 依赖 LiveContainer 内部类 `MultitaskDockManager` 等内部结构，LC 大版本更新后可能需要适配；
+- 已在 iOS 27.2.1 上测试。
 
 ---
 
@@ -36,6 +41,8 @@ LC 打不开或 Dock 异常时：用「文件」App 进入 LiveContainer 的 `Do
 When you open a multitask app in LiveContainer, the official sidebar (Dock) and top window bar **never appear** — the app opens full-screen right away.
 
 In their place, a **transparent liquid-glass strip** sits at the screen edge (draggable to either side, position remembered). Tap it to open a **card switcher** modeled on the iOS app switcher: swipe horizontally through running apps, the centered card is highlighted, with the current app's icon and name on top. Tap a card to switch, swipe a card up to close that app, and use the bottom liquid-glass buttons — **Minimize / Clear / Back** (Clear asks for confirmation). The official Dock can only switch/minimize; closing apps is what this plugin adds.
+
+**Long-press a card** to switch that app into a draggable, resizable window (app icon on the left of the title bar, three independent liquid-glass buttons on the right, maximize returns to full screen, closing has no page-flip animation). Long-press the strip for settings: strip width/height/opacity/corner radius and shape presets. The color wheel at the right of the preset row toggles **icon tint** — window buttons follow the app icon's background color when on, black when off, applied instantly.
 
 Card thumbnails are captured by the plugin copy inside the frontmost app the instant you tap the strip (the app's own screen, no sidebar), one cache slot per app, refreshed on each entry; if capture fails, the card falls back to the app icon.
 
@@ -60,4 +67,5 @@ If LiveContainer won't open or the Dock misbehaves: use the Files app to open Li
 
 - UI language follows the system: Chinese on Chinese devices, English otherwise;
 - No network access, no data collection;
-- Depends on LiveContainer's internal `MultitaskDockManager` class; a major LC update may require adaptation.
+- Depends on LiveContainer internals such as `MultitaskDockManager`; a major LC update may require adaptation;
+- Tested on iOS 27.2.1.
