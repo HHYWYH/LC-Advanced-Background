@@ -413,13 +413,19 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
             [weak self] in
             _ = controller.perform(maximize)
-            // No traffic-light buttons: minimize/close live
-            // in the card switcher, fullscreen toggle is the
-            // card long press.
-            if let vc = controller as? UIViewController {
-                vc.navigationItem.rightBarButtonItems = nil
-                vc.navigationItem.leftBarButtonItems = nil
+            if enteringWindow {
+                // Apply the default size now; upstream only
+                // re-lays out on rotation otherwise.
+                if let frame = controller.value(
+                    forKey: "originalFrame") as? NSValue {
+                    entry.view?.frame = frame.cgRectValue
+                }
+                entry.view?.superview?.layoutIfNeeded()
+                // Old thumbnail may contain the window bar;
+                // drop it so cards don't show it shrinking.
+                ThumbnailStore.delete(uuid: entry.uuid)
             }
+            Self.styleWindowBar(controller, entry: entry)
             guard let manager = self?.manager else { return }
             if enteringWindow {
                 // Un-collapse (dock view stays hidden by
@@ -429,6 +435,32 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                 EdgeDockAutoCollapse.notify(manager)
             } else {
                 EdgeDockAutoCollapse.collapse(manager)
+            }
+        }
+    }
+
+    /// Window bar: app icon on the left instead of the
+    /// centered name, traffic lights kept but monochrome.
+    private static func styleWindowBar(_ controller: NSObject,
+                                       entry: RunningAppEntry) {
+        guard let vc = controller as? UIViewController else { return }
+        vc.title = nil
+        vc.navigationItem.title = nil
+        if let icon = AppIconLoader.icon(appName: entry.name) {
+            let view = UIImageView(image: icon)
+            view.frame = CGRect(x: 0, y: 0, width: 28, height: 28)
+            view.layer.cornerRadius = 7
+            view.clipsToBounds = true
+            vc.navigationItem.leftBarButtonItem =
+                UIBarButtonItem(customView: view)
+        }
+        for item in vc.navigationItem.rightBarButtonItems ?? [] {
+            item.tintColor = .label
+            if let button = item.customView as? UIButton {
+                button.tintColor = .label
+                if #available(iOS 26.0, *) {
+                    button.configuration = .glass()
+                }
             }
         }
     }
