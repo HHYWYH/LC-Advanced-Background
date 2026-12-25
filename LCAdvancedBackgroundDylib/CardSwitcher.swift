@@ -549,7 +549,8 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     }
 
     /// Terminate the guest via its window controller's official
-    /// close path (same as the window bar's ✕ button).
+    /// close path (same as the window bar's ✕ button). The exit
+    /// hook skips the upstream CurlUp for manual closes.
     private func terminate(_ entry: RunningAppEntry) {
         guard let view = entry.view else { return }
         let delegateSelector = NSSelectorFromString("_viewDelegate")
@@ -558,6 +559,38 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                .takeUnretainedValue() as? NSObject {
             let closeSelector = NSSelectorFromString("closeWindow")
             if controller.responds(to: closeSelector) {
+                view.isHidden = true
+                _ = controller.perform(closeSelector)
+                ThumbnailStore.delete(uuid: entry.uuid)
+                SwitcherCardView.snapshots[entry.uuid] = nil
+                return
+            }
+        }
+        if let manager {
+            let selector = NSSelectorFromString("removeRunningApp:")
+            if manager.responds(to: selector) {
+                _ = manager.perform(selector, with: entry.uuid)
+            }
+        }
+        view.removeFromSuperview()
+        ThumbnailStore.delete(uuid: entry.uuid)
+        SwitcherCardView.snapshots[entry.uuid] = nil
+    }
+
+    @objc private func clearAllTapped() {
+        let entries = RunningApps.shared.liveEntries()
+        guard !entries.isEmpty else { return }
+        let alert = UIAlertController(
+            title: L10n.clearAllTitle,
+            message: L10n.clearAllMessage(entries.count),
+            preferredStyle: .alert)
+        alert.addAction(UIAlertAction(
+            title: L10n.cancel, style: .cancel))
+        alert.addAction(UIAlertAction(
+            title: L10n.clearAll, style: .destructive) { [weak self] _ in
+            guard let self else { return }
+            for card in cards {
+                card.animateClose()
             }
             let total = 0.3 + Double(max(cards.count - 1, 0)) * 0.05
             DispatchQueue.main.asyncAfter(deadline: .now() + total) {
