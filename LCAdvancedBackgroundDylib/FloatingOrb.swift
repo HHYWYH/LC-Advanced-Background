@@ -279,6 +279,10 @@ final class FloatingOrb: NSObject {
                     brightness: 1, alpha: 1).cgColor
         }
         wheel.layer.addSublayer(gradient)
+        let wheelGlass = Self.makeGlass(radius: 15)
+        wheelGlass.frame = CGRect(x: 0, y: 0, width: 30, height: 30)
+        wheelGlass.isUserInteractionEnabled = false
+        wheel.addSubview(wheelGlass)
         let isOn = { [weak self] in
             self?.defaults.object(
                 forKey: StripKey.tintButtons) as? Bool ?? true
