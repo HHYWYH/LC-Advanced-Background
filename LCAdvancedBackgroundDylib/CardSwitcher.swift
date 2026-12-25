@@ -420,6 +420,17 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     /// The bar height can stay 0 if the layout refresh ran
     /// before isMaximized flipped at animation end; repair
     /// it on the strip's refresh tick.
+    static func restyleWindowBars() {
+        for entry in RunningApps.shared.liveEntries() {
+            guard let view = entry.view, !isMaximized(view),
+                  let controller = view.perform(
+                      NSSelectorFromString("_viewDelegate"))?
+                      .takeUnretainedValue() as? NSObject
+            else { continue }
+            styleWindowBar(controller, entry: entry)
+        }
+    }
+
     static func syncWindowBar(_ entry: RunningAppEntry) {
         guard let view = entry.view, !view.isHidden,
               !isMaximized(view),

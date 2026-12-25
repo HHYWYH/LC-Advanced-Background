@@ -183,34 +183,14 @@ final class FloatingOrb: NSObject {
             (L10n.opacity, StripKey.alpha, 1, 0.2, 1.8),
             (L10n.cornerRadius, StripKey.radius, 10, 0, 24),
         ]
-        let tintRow = UIStackView()
-        tintRow.axis = .horizontal
-        tintRow.alignment = .center
-        let tintLabel = UILabel()
-        tintLabel.text = L10n.tintButtons
-        tintLabel.font = .systemFont(ofSize: 15)
-        let tintSwitch = UISwitch()
-        tintSwitch.isOn = defaults.object(
-            forKey: StripKey.tintButtons) as? Bool ?? true
-        tintSwitch.addAction(UIAction { [weak self,
-                                         weak tintSwitch] _ in
-            guard let self, let tintSwitch else { return }
-            self.defaults.set(tintSwitch.isOn,
-                              forKey: StripKey.tintButtons)
-        }, for: .valueChanged)
-        tintRow.addArrangedSubview(tintLabel)
-        tintRow.addArrangedSubview(tintSwitch)
-        stack.addArrangedSubview(tintRow)
 
-        var firstLabel: UILabel?
+        stack.spacing = 2
         for (title, key, def, lo, hi) in rows {
             let label = UILabel()
             label.text = title
-            label.font = .systemFont(ofSize: 15)
-            label.setContentHuggingPriority(
-                .required, for: .horizontal)
+            label.font = .systemFont(ofSize: 14)
             label.setContentCompressionResistancePriority(
-                .required, for: .horizontal)
+                .required, for: .vertical)
             let slider = UISlider()
             slider.minimumValue = lo
             slider.maximumValue = hi
@@ -222,16 +202,9 @@ final class FloatingOrb: NSObject {
                 self.positionWindow(in: scene)
                 self.applyStyle()
             }, for: .valueChanged)
-            let row = UIStackView(arrangedSubviews: [label, slider])
-            row.spacing = 10
-            row.alignment = .center
-            stack.addArrangedSubview(row)
-            if let firstLabel {
-                label.widthAnchor.constraint(
-                    equalTo: firstLabel.widthAnchor).isActive = true
-            } else {
-                firstLabel = label
-            }
+            stack.addArrangedSubview(label)
+            stack.addArrangedSubview(slider)
+            stack.setCustomSpacing(6, after: slider)
         }
 
         let presetRow = UIStackView()
@@ -284,19 +257,68 @@ final class FloatingOrb: NSObject {
             ])
             presetRow.addArrangedSubview(item)
         }
+        presetRow.alignment = .center
+        let wheel = UIButton(type: .custom)
+        wheel.widthAnchor.constraint(
+            equalToConstant: 30).isActive = true
+        wheel.heightAnchor.constraint(
+            equalToConstant: 30).isActive = true
+        wheel.layer.cornerRadius = 15
+        wheel.clipsToBounds = true
+        wheel.backgroundColor = .black
+        wheel.layer.borderColor = UIColor.white
+            .withAlphaComponent(0.5).cgColor
+        wheel.accessibilityLabel = L10n.tintButtons
+        let gradient = CAGradientLayer()
+        gradient.type = .conic
+        gradient.frame = CGRect(x: 0, y: 0, width: 30, height: 30)
+        gradient.startPoint = CGPoint(x: 0.5, y: 0.5)
+        gradient.endPoint = CGPoint(x: 0.5, y: 0)
+        gradient.colors = (0...6).map {
+            UIColor(hue: CGFloat($0) / 6, saturation: 0.85,
+                    brightness: 1, alpha: 1).cgColor
+        }
+        wheel.layer.addSublayer(gradient)
+        let isOn = { [weak self] in
+            self?.defaults.object(
+                forKey: StripKey.tintButtons) as? Bool ?? true
+        }
+        let render = { [weak wheel, weak gradient] in
+            let on = isOn()
+            gradient?.isHidden = !on
+            wheel?.layer.borderWidth = on ? 0 : 1
+            wheel?.accessibilityTraits = on
+                ? [.button, .selected] : .button
+        }
+        render()
+        wheel.addAction(UIAction { [weak self] _ in
+            self?.defaults.set(!isOn(),
+                               forKey: StripKey.tintButtons)
+            render()
+            CardSwitcher.restyleWindowBars()
+        }, for: .touchUpInside)
+        let wheelItem = UIStackView(arrangedSubviews: [wheel])
+        wheelItem.axis = .vertical
+        wheelItem.alignment = .center
+        presetRow.addArrangedSubview(wheelItem)
         stack.addArrangedSubview(presetRow)
 
 
         let card = Self.makeGlass(radius: 24)
         let size = vc.view.bounds.size
+        let fit = stack.systemLayoutSizeFitting(
+            CGSize(width: 240,
+                   height: UIView.layoutFittingCompressedSize.height),
+            withHorizontalFittingPriority: .required,
+            verticalFittingPriority: .fittingSizeLevel)
         card.frame = CGRect(x: (size.width - 280) / 2,
-                            y: (size.height - 340) / 2,
-                            width: 280, height: 390)
+                            y: (size.height - fit.height - 28) / 2,
+                            width: 280, height: fit.height + 28)
         card.autoresizingMask = [.flexibleTopMargin,
                                  .flexibleBottomMargin,
                                  .flexibleLeftMargin,
                                  .flexibleRightMargin]
-        stack.frame = card.bounds.insetBy(dx: 20, dy: 16)
+        stack.frame = card.bounds.insetBy(dx: 20, dy: 14)
         card.contentView.addSubview(stack)
         vc.view.addSubview(card)
         panelWindow.rootViewController = vc
