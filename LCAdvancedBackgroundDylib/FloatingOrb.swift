@@ -183,26 +183,55 @@ final class FloatingOrb: NSObject {
             (L10n.opacity, StripKey.alpha, 1, 0.2, 1.8),
             (L10n.cornerRadius, StripKey.radius, 10, 0, 24),
         ]
+        let tintRow = UIStackView()
+        tintRow.axis = .horizontal
+        tintRow.alignment = .center
+        let tintLabel = UILabel()
+        tintLabel.text = L10n.tintButtons
+        tintLabel.font = .systemFont(ofSize: 15)
+        let tintSwitch = UISwitch()
+        tintSwitch.isOn = defaults.object(
+            forKey: StripKey.tintButtons) as? Bool ?? true
+        tintSwitch.addAction(UIAction { [weak self,
+                                         weak tintSwitch] _ in
+            guard let self, let tintSwitch else { return }
+            self.defaults.set(tintSwitch.isOn,
+                              forKey: StripKey.tintButtons)
+        }, for: .valueChanged)
+        tintRow.addArrangedSubview(tintLabel)
+        tintRow.addArrangedSubview(tintSwitch)
+        stack.addArrangedSubview(tintRow)
+
+        var firstLabel: UILabel?
         for (title, key, def, lo, hi) in rows {
             let label = UILabel()
             label.text = title
             label.font = .systemFont(ofSize: 15)
+            label.setContentHuggingPriority(
+                .required, for: .horizontal)
             label.setContentCompressionResistancePriority(
-                .required, for: .vertical)
-            label.heightAnchor.constraint(
-                equalToConstant: 20).isActive = true
+                .required, for: .horizontal)
             let slider = UISlider()
             slider.minimumValue = lo
             slider.maximumValue = hi
             slider.value = Float(pref(key, def))
-            slider.addAction(UIAction { [weak self, weak slider] _ in
+            slider.addAction(UIAction { [weak self,
+                                         weak slider] _ in
                 guard let self, let slider else { return }
                 self.defaults.set(Double(slider.value), forKey: key)
                 self.positionWindow(in: scene)
                 self.applyStyle()
             }, for: .valueChanged)
-            stack.addArrangedSubview(label)
-            stack.addArrangedSubview(slider)
+            let row = UIStackView(arrangedSubviews: [label, slider])
+            row.spacing = 10
+            row.alignment = .center
+            stack.addArrangedSubview(row)
+            if let firstLabel {
+                label.widthAnchor.constraint(
+                    equalTo: firstLabel.widthAnchor).isActive = true
+            } else {
+                firstLabel = label
+            }
         }
 
         let presetRow = UIStackView()
@@ -257,24 +286,6 @@ final class FloatingOrb: NSObject {
         }
         stack.addArrangedSubview(presetRow)
 
-        let tintRow = UIStackView()
-        tintRow.axis = .horizontal
-        tintRow.alignment = .center
-        let tintLabel = UILabel()
-        tintLabel.text = L10n.tintButtons
-        tintLabel.font = .systemFont(ofSize: 15)
-        let tintSwitch = UISwitch()
-        tintSwitch.isOn = defaults.object(
-            forKey: StripKey.tintButtons) as? Bool ?? true
-        tintSwitch.addAction(UIAction { [weak self,
-                                         weak tintSwitch] _ in
-            guard let self, let tintSwitch else { return }
-            self.defaults.set(tintSwitch.isOn,
-                              forKey: StripKey.tintButtons)
-        }, for: .valueChanged)
-        tintRow.addArrangedSubview(tintLabel)
-        tintRow.addArrangedSubview(tintSwitch)
-        stack.addArrangedSubview(tintRow)
 
         let card = Self.makeGlass(radius: 24)
         let size = vc.view.bounds.size
@@ -285,7 +296,7 @@ final class FloatingOrb: NSObject {
                                  .flexibleBottomMargin,
                                  .flexibleLeftMargin,
                                  .flexibleRightMargin]
-        stack.frame = card.bounds.insetBy(dx: 20, dy: 20)
+        stack.frame = card.bounds.insetBy(dx: 20, dy: 16)
         card.contentView.addSubview(stack)
         vc.view.addSubview(card)
         panelWindow.rootViewController = vc

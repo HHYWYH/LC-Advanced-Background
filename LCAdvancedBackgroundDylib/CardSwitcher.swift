@@ -36,7 +36,7 @@ enum L10n {
     }
     static var presetBar: String { isChinese ? "长条" : "Bar" }
     static var tintButtons: String {
-        isChinese ? "按钮颜色跟随图标" : "Button color follows icon"
+        isChinese ? "按钮取色" : "Icon Tint"
     }
     static var cornerRadius: String {
         isChinese ? "圆角" : "Corner Radius"
@@ -513,12 +513,9 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             .getHue(&h, saturation: &sat, brightness: &v,
                     alpha: &a)
         guard sat > 0.15, v > 0.2 else { return .label }
-        return UIColor { traits in
-            UIColor(hue: h, saturation: max(sat, 0.55),
-                    brightness: traits.userInterfaceStyle == .dark
-                        ? max(v, 0.85) : min(v, 0.65),
-                    alpha: 1)
-        }
+        return UIColor(red: CGFloat(r) / d,
+                       green: CGFloat(g) / d,
+                       blue: CGFloat(b) / d, alpha: 1)
     }
 
     private static func styleWindowBar(_ controller: NSObject,
