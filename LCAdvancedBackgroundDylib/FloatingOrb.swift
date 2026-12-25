@@ -287,9 +287,12 @@ final class FloatingOrb: NSObject {
             self?.defaults.object(
                 forKey: StripKey.tintButtons) as? Bool ?? true
         }
-        let render = { [weak wheel, weak gradient] in
+        let render = { [weak wheel, weak gradient,
+                        weak wheelGlass] in
             let on = isOn()
             gradient?.isHidden = !on
+            wheelGlass?.contentView.backgroundColor = on
+                ? .clear : UIColor.black.withAlphaComponent(0.85)
             wheel?.layer.borderWidth = on ? 0 : 1
             wheel?.accessibilityTraits = on
                 ? [.button, .selected] : .button
