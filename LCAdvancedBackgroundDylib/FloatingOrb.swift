@@ -54,8 +54,7 @@ final class FloatingOrb: NSObject {
         guard let manager else { return }
         // Keep the official dock collapsed and out of sight; the
         // strip replaces it as the entry point.
-        if EdgeDockAutoCollapse.windowedUUIDs.isEmpty,
-           (manager.value(forKey: "isCollapsed") as? Bool) == false {
+        if (manager.value(forKey: "isCollapsed") as? Bool) == false {
             manager.setValue(true, forKey: "isCollapsed")
             EdgeDockAutoCollapse.notify(manager)
         }

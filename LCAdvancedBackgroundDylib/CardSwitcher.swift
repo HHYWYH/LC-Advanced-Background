@@ -98,7 +98,6 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         if let front = RunningApps.shared.liveEntries()
             .max(by: { zOrder($0) < zOrder($1) }),
            zOrder(front) >= 0,
-           !EdgeDockAutoCollapse.windowedUUIDs.contains(front.uuid),
            front.view.map({ v in
                guard let host = v.superview else { return false }
                return v.frame.width >= host.bounds.width * 0.95
@@ -387,18 +386,11 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                   .takeUnretainedValue() as? NSObject,
               controller.responds(to: maximize) else { return }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        let enteringWindow = !EdgeDockAutoCollapse.windowedUUIDs
-            .contains(entry.uuid)
-        if enteringWindow {
-            EdgeDockAutoCollapse.windowedUUIDs.insert(entry.uuid)
-        } else {
-            EdgeDockAutoCollapse.windowedUUIDs.remove(entry.uuid)
-        }
-        if enteringWindow, let bounds = view.superview?.bounds {
+        let wasMax = Self.isMaximized(view)
+        if wasMax, let bounds = view.superview?.bounds {
             // Apps launch maximized, so originalFrame is the
             // full screen; reset it to the official default
-            // window size (320x480 + 44 bar, centered) so
-            // window mode actually shrinks.
+            // window size (320x480 + 44 bar, centered).
             let size = bounds.width > bounds.height
                 ? CGSize(width: 480, height: 320 + 44)
                 : CGSize(width: 320, height: 480 + 44)
@@ -411,57 +403,61 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         }
         switchTo(entry)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-            [weak self] in
             _ = controller.perform(maximize)
-            if enteringWindow {
-                // Apply the default size now; upstream only
-                // re-lays out on rotation otherwise.
-                if let frame = controller.value(
-                    forKey: "originalFrame") as? NSValue {
-                    entry.view?.frame = frame.cgRectValue
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                if wasMax {
+                    // Upstream doesn't refresh layout when
+                    // shrinking from full screen; the bar
+                    // height stays 0 until rotation.
+                    _ = controller.perform(NSSelectorFromString(
+                        "updateVerticalConstraints"))
                 }
-                entry.view?.superview?.layoutIfNeeded()
-                // Old thumbnail may contain the window bar;
-                // drop it so cards don't show it shrinking.
-                ThumbnailStore.delete(uuid: entry.uuid)
-            }
-            Self.styleWindowBar(controller, entry: entry)
-            guard let manager = self?.manager else { return }
-            if enteringWindow {
-                // Un-collapse (dock view stays hidden by
-                // FloatingOrb) so the window bar with its
-                // drag handle appears; notify refreshes it.
-                manager.setValue(false, forKey: "isCollapsed")
-                EdgeDockAutoCollapse.notify(manager)
-            } else {
-                EdgeDockAutoCollapse.collapse(manager)
+                Self.styleWindowBar(controller, entry: entry)
             }
         }
     }
 
+    static func isMaximized(_ view: UIView) -> Bool {
+        let delegate = NSSelectorFromString("_viewDelegate")
+        guard view.responds(to: delegate),
+              let controller = view.perform(delegate)?
+                  .takeUnretainedValue() as? NSObject
+        else { return true }
+        return (controller.value(forKey: "isMaximized")
+            as? Bool) ?? true
+    }
+
     /// Window bar: app icon on the left instead of the
-    /// centered name, traffic lights kept but monochrome.
+    /// centered name, traffic lights independent monochrome.
     private static func styleWindowBar(_ controller: NSObject,
                                        entry: RunningAppEntry) {
         guard let vc = controller as? UIViewController else { return }
+        let nav = vc.navigationItem
         vc.title = nil
-        vc.navigationItem.title = nil
-        if let icon = AppIconLoader.icon(appName: entry.name) {
+        nav.title = nil
+        if #available(iOS 26.0, *) {
+            for item in (nav.leftBarButtonItems ?? [])
+                + (nav.rightBarButtonItems ?? []) {
+                item.sharesBackground = false
+                item.tintColor = .label
+            }
+        }
+        // Bottom-bar mode puts buttons on the left; only add
+        // the icon when buttons are on the right (top bar).
+        if nav.rightBarButtonItems != nil,
+           let icon = AppIconLoader.icon(appName: entry.name) {
             let view = UIImageView(image: icon)
-            view.frame = CGRect(x: 0, y: 0, width: 28, height: 28)
             view.layer.cornerRadius = 7
             view.clipsToBounds = true
-            vc.navigationItem.leftBarButtonItem =
-                UIBarButtonItem(customView: view)
-        }
-        for item in vc.navigationItem.rightBarButtonItems ?? [] {
-            item.tintColor = .label
-            if let button = item.customView as? UIButton {
-                button.tintColor = .label
-                if #available(iOS 26.0, *) {
-                    button.configuration = .glass()
-                }
+            view.widthAnchor.constraint(
+                equalToConstant: 28).isActive = true
+            view.heightAnchor.constraint(
+                equalToConstant: 28).isActive = true
+            let item = UIBarButtonItem(customView: view)
+            if #available(iOS 26.0, *) {
+                item.hidesSharedBackground = true
             }
+            nav.leftBarButtonItem = item
         }
     }
 
@@ -496,7 +492,6 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     /// Terminate the guest via its window controller's official
     /// close path (same as the window bar's ✕ button).
     private func terminate(_ entry: RunningAppEntry) {
-        EdgeDockAutoCollapse.windowedUUIDs.remove(entry.uuid)
         guard let view = entry.view else { return }
         let delegateSelector = NSSelectorFromString("_viewDelegate")
         if view.responds(to: delegateSelector),
@@ -655,7 +650,14 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
         // remote scene; minimized windows reuse the last frame.
         if faceImageView.isHidden {
             if let v = entry.view, !v.isHidden,
-               let s = v.snapshotView(afterScreenUpdates: false) {
+               CardSwitcher.isMaximized(v),
+               let c = v.perform(NSSelectorFromString(
+                   "_viewDelegate"))?
+                   .takeUnretainedValue() as? NSObject,
+               let scene = c.value(forKey: "appSceneVC")
+                   as? UIViewController,
+               let s = scene.view.snapshotView(
+                   afterScreenUpdates: false) {
                 Self.snapshots[entry.uuid] = s
             }
             if let s = Self.snapshots[entry.uuid] {

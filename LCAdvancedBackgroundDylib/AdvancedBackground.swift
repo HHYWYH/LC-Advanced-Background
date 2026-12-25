@@ -185,15 +185,7 @@ final class EdgeDockAutoCollapse: NSObject {
         return nil
     }
 
-    /// Apps currently in resizable-window mode. While any is
-    /// windowed, forced collapse is suspended: the official
-    /// collapse notification re-maximizes the window, which
-    /// would undo window mode. The dock view stays hidden
-    /// regardless (FloatingOrb hides it directly).
-    static var windowedUUIDs: Set<String> = []
-
     static func collapse(_ manager: NSObject) {
-        guard windowedUUIDs.isEmpty else { return }
         manager.setValue(true, forKey: "isCollapsed")
         notify(manager)
         // The window may maximize / lay out after the dock state
