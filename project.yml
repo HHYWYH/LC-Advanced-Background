@@ -10,7 +10,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.7.14-alpha"
+    MARKETING_VERSION: "0.7.15-alpha"
 targets:
   LCAdvancedBackgroundDylib:
     type: library.dynamic
@@ -21,7 +21,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.john.lcadvancedbackground.dylib
-        PRODUCT_NAME: LCAdvancedBackground
+        PRODUCT_NAME: LCAdvancedBackground-plain
         PRODUCT_MODULE_NAME: LCAdvancedBackgroundDylib
         EXECUTABLE_PREFIX: ""
         MACH_O_TYPE: mh_dylib

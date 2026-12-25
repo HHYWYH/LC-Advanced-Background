@@ -477,47 +477,6 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
 
     /// Window bar: app icon on the left instead of the
     /// centered name, traffic lights independent monochrome.
-    /// Button tint from the icon's edge (background) color;
-    /// neutral icons fall back to label.
-    private static func tint(for icon: UIImage) -> UIColor {
-        let n = 12
-        var px = [UInt8](repeating: 0, count: n * n * 4)
-        guard let cg = icon.cgImage,
-              let ctx = CGContext(
-                  data: &px, width: n, height: n,
-                  bitsPerComponent: 8, bytesPerRow: n * 4,
-                  space: CGColorSpaceCreateDeviceRGB(),
-                  bitmapInfo: CGImageAlphaInfo
-                      .premultipliedLast.rawValue)
-        else { return .label }
-        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: n, height: n))
-        var r = 0, g = 0, b = 0, count = 0
-        for y in 0..<n {
-            for x in 0..<n
-            where x <= 1 || y <= 1 || x >= n - 2 || y >= n - 2 {
-                let i = (y * n + x) * 4
-                guard px[i + 3] > 200 else { continue }
-                r += Int(px[i]); g += Int(px[i + 1])
-                b += Int(px[i + 2]); count += 1
-            }
-        }
-        guard count > 0 else { return .label }
-        let d = CGFloat(count * 255)
-        var h: CGFloat = 0, sat: CGFloat = 0
-        var v: CGFloat = 0, a: CGFloat = 0
-        UIColor(red: CGFloat(r) / d, green: CGFloat(g) / d,
-                blue: CGFloat(b) / d, alpha: 1)
-            .getHue(&h, saturation: &sat, brightness: &v,
-                    alpha: &a)
-        guard sat > 0.15, v > 0.2 else { return .label }
-        return UIColor { traits in
-            UIColor(hue: h, saturation: max(sat, 0.55),
-                    brightness: traits.userInterfaceStyle == .dark
-                        ? max(v, 0.85) : min(v, 0.65),
-                    alpha: 1)
-        }
-    }
-
     private static func styleWindowBar(_ controller: NSObject,
                                        entry: RunningAppEntry) {
         guard let vc = controller as? UIViewController else { return }
@@ -527,21 +486,19 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         if #available(iOS 26.0, *) {
             let items = (nav.leftBarButtonItems ?? [])
                 + (nav.rightBarButtonItems ?? [])
-            let color = AppIconLoader.icon(appName: entry.name)
-                .map { tint(for: $0) } ?? .label
             for item in items where item.customView == nil {
                 guard let action = item.action else { continue }
                 var config = UIButton.Configuration.glass()
                 config.image = item.image?
                     .withRenderingMode(.alwaysTemplate)
-                config.baseForegroundColor = color
+                config.baseForegroundColor = .black
                 config.contentInsets = .zero
                 config.cornerStyle = .capsule
                 let button = UIButton(configuration: config)
                 button.widthAnchor.constraint(
-                    equalToConstant: 32).isActive = true
+                    equalToConstant: 34).isActive = true
                 button.heightAnchor.constraint(
-                    equalToConstant: 32).isActive = true
+                    equalToConstant: 34).isActive = true
                 button.addAction(UIAction {
                     [weak target = item.target] _ in
                     guard let target else { return }
