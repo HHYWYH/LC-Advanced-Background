@@ -101,11 +101,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         if let front = RunningApps.shared.liveEntries()
             .max(by: { zOrder($0) < zOrder($1) }),
            zOrder(front) >= 0,
-           front.view.map({ v in
-               guard let host = v.superview else { return false }
-               return v.frame.width >= host.bounds.width * 0.95
-                   && v.frame.height >= host.bounds.height * 0.95
-           }) ?? false {
+           front.view.map(Self.isMaximized) ?? false {
             // Windowed captures are cropped to the window
             // aspect and would spoil the card; keep the last
             // full-screen thumbnail instead.
@@ -230,10 +226,8 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         let savedOffset = scrollView.contentOffset
         cards.forEach { $0.removeFromSuperview() }
         entries = RunningApps.shared.liveEntries()
-        // No host-side snapshot: entry.view snapshots as the
-        // collapsed dock chrome (white + chevron), not the guest
-        // scene. Thumbnails come from guest/system sources only;
-        // otherwise the card falls back to the app icon.
+        // Thumbnails come from guest captures; the card falls
+        // back to a host scene snapshot, then the app icon.
         cards = entries.map { entry in
             let card = SwitcherCardView(entry: entry)
             card.onHold = { [weak self] in
@@ -382,11 +376,9 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     /// Long press on a card: switch to the app and flip it
     /// between full screen and a resizable window.
     private func toggleWindowMode(_ entry: RunningAppEntry) {
-        let delegate = NSSelectorFromString("_viewDelegate")
         let maximize = NSSelectorFromString("maximizeWindow")
-        guard let view = entry.view, view.responds(to: delegate),
-              let controller = view.perform(delegate)?
-                  .takeUnretainedValue() as? NSObject,
+        guard let view = entry.view,
+              let controller = Self.controller(of: view),
               controller.responds(to: maximize) else { return }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         let wasMax = Self.isMaximized(view)
@@ -417,32 +409,34 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         Self.finishShrink(controller, entry: entry)
     }
 
-    /// The bar height can stay 0 if the layout refresh ran
-    /// before isMaximized flipped at animation end; repair
-    /// it on the strip's refresh tick.
+    /// Re-apply window bar styling to all windowed apps
+    /// (tint toggle changes take effect immediately).
     static func restyleWindowBars() {
         for entry in RunningApps.shared.liveEntries() {
             guard let view = entry.view, !isMaximized(view),
-                  let controller = view.perform(
-                      NSSelectorFromString("_viewDelegate"))?
-                      .takeUnretainedValue() as? NSObject
+                  let controller = controller(of: view)
             else { continue }
             styleWindowBar(controller, entry: entry)
         }
     }
 
+    /// The bar height can stay 0 if the layout refresh ran
+    /// before isMaximized flipped at animation end; repair
+    /// it on the strip's refresh tick. Also styles windows
+    /// opened without default-maximize.
     static func syncWindowBar(_ entry: RunningAppEntry) {
         guard let view = entry.view, !view.isHidden,
               !isMaximized(view),
-              let controller = view.perform(NSSelectorFromString(
-                  "_viewDelegate"))?
-                  .takeUnretainedValue() as? NSObject,
+              let controller = controller(of: view),
               let bar = controller.value(forKey: "navigationBar")
                   as? UINavigationBar
         else { return }
         if bar.isHidden || bar.frame.height < 1 {
             _ = controller.perform(NSSelectorFromString(
                 "updateVerticalConstraints"))
+            styleWindowBar(controller, entry: entry)
+        } else if (controller as? UIViewController)?
+            .navigationItem.leftBarButtonItem?.customView == nil {
             styleWindowBar(controller, entry: entry)
         }
     }
@@ -479,18 +473,19 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         }
     }
 
+    static func controller(of view: UIView?) -> NSObject? {
+        let sel = NSSelectorFromString("_viewDelegate")
+        guard let view, view.responds(to: sel) else { return nil }
+        return view.perform(sel)?.takeUnretainedValue() as? NSObject
+    }
+
     static func isMaximized(_ view: UIView) -> Bool {
-        let delegate = NSSelectorFromString("_viewDelegate")
-        guard view.responds(to: delegate),
-              let controller = view.perform(delegate)?
-                  .takeUnretainedValue() as? NSObject
+        guard let controller = controller(of: view)
         else { return true }
         return (controller.value(forKey: "isMaximized")
             as? Bool) ?? true
     }
 
-    /// Window bar: app icon on the left instead of the
-    /// centered name, traffic lights independent monochrome.
     /// Button tint from the icon's edge (background) color;
     /// neutral icons fall back to label.
     private static func tint(for icon: UIImage) -> UIColor {
@@ -529,24 +524,25 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                        blue: CGFloat(b) / d, alpha: 1)
     }
 
+    /// Window bar: app icon on the left instead of the
+    /// centered name; three independent glass buttons.
     private static func styleWindowBar(_ controller: NSObject,
                                        entry: RunningAppEntry) {
         guard let vc = controller as? UIViewController else { return }
         let nav = vc.navigationItem
         vc.title = nil
         nav.title = nil
+        let icon = AppIconLoader.icon(appName: entry.name)
         if #available(iOS 26.0, *) {
             let items = (nav.leftBarButtonItems ?? [])
                 + (nav.rightBarButtonItems ?? [])
             let tintOn = UserDefaults.standard.object(
                 forKey: StripKey.tintButtons) as? Bool ?? true
             let base = tintOn
-                ? (AppIconLoader.icon(appName: entry.name)
-                    .map { tint(for: $0) } ?? .label)
+                ? (icon.map { tint(for: $0) } ?? .label)
                 : .black
             let color = base.resolvedColor(
                 with: (controller as? UIViewController)?.traitCollection ?? .current)
-            NSLog("[LCAB] tint \(entry.name): \(color)")
             for item in items {
                 guard let action = item.action else { continue }
                 var config = UIButton.Configuration.glass()
@@ -572,8 +568,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         }
         // Bottom-bar mode puts buttons on the left; only add
         // the icon when buttons are on the right (top bar).
-        if nav.rightBarButtonItems != nil,
-           let icon = AppIconLoader.icon(appName: entry.name) {
+        if nav.rightBarButtonItems != nil, let icon {
             let view = UIImageView(image: icon)
             view.layer.cornerRadius = 7
             view.clipsToBounds = true
@@ -622,10 +617,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     /// hook skips the upstream CurlUp for manual closes.
     private func terminate(_ entry: RunningAppEntry) {
         guard let view = entry.view else { return }
-        let delegateSelector = NSSelectorFromString("_viewDelegate")
-        if view.responds(to: delegateSelector),
-           let controller = view.perform(delegateSelector)?
-               .takeUnretainedValue() as? NSObject {
+        if let controller = Self.controller(of: view) {
             let closeSelector = NSSelectorFromString("closeWindow")
             if controller.responds(to: closeSelector) {
                 view.isHidden = true
@@ -760,9 +752,7 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
         if faceImageView.isHidden {
             if let v = entry.view, !v.isHidden,
                CardSwitcher.isMaximized(v),
-               let c = v.perform(NSSelectorFromString(
-                   "_viewDelegate"))?
-                   .takeUnretainedValue() as? NSObject,
+               let c = CardSwitcher.controller(of: v),
                let scene = c.value(forKey: "appSceneVC")
                    as? UIViewController,
                let s = scene.view.snapshotView(

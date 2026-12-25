@@ -20,9 +20,10 @@ import UIKit
 //   * hook `addRunningApp:appUUID:view:` to re-collapse before each
 //     new app opens and to register the window for the switcher;
 //   * hook `removeRunningApp:` to unregister closed windows;
-//   * hook `toggleDockCollapse` to present cards instead of
-//     expanding (collapsing still goes through the original).
-// Guest processes (classic and LiveProcess) return immediately.
+//   * hook `appSceneVCAppDidExit:` to skip the CurlUp exit
+//     animation for manual closes.
+// Multitask guests only capture thumbnails; classic guests
+// return immediately.
 
 @_cdecl("LCEdgeDockStart")
 public func lcEdgeDockStart() {
@@ -319,7 +320,6 @@ enum CloseHook {
                       ?? (c.value(forKey: "dataUUID") as? UUID)?
                           .uuidString
             else { original(me, sel, vc); return }
-            NSLog("[LCAB] exit handled without curl")
             c.view.isHidden = true
             _ = manager?.perform(
                 NSSelectorFromString("removeRunningApp:"),
