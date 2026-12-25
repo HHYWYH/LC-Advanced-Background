@@ -402,14 +402,16 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                                 forKey: "originalFrame")
         }
         switchTo(entry)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+        guard wasMax else {
             _ = controller.perform(maximize)
-            if wasMax {
-                Self.finishShrink(controller, entry: entry)
-            } else {
-                Self.styleWindowBar(controller, entry: entry)
-            }
+            Self.styleWindowBar(controller, entry: entry)
+            return
         }
+        view.alpha = 0
+        UIView.performWithoutAnimation {
+            _ = controller.perform(maximize)
+        }
+        Self.finishShrink(controller, entry: entry)
     }
 
     /// The bar height can stay 0 if the layout refresh ran
@@ -435,26 +437,31 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                                      entry: RunningAppEntry,
                                      tries: Int = 10) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-            guard let view = entry.view,
-                  let window = view.window else { return }
-            if isMaximized(view) {
-                if tries > 0 {
-                    finishShrink(controller, entry: entry,
-                                 tries: tries - 1)
-                }
+            guard let view = entry.view else { return }
+            if isMaximized(view), tries > 0 {
+                finishShrink(controller, entry: entry,
+                             tries: tries - 1)
                 return
             }
-            guard let original = (controller.value(
-                forKey: "originalFrame") as? NSValue)?
-                .cgRectValue else { return }
-            let maxF = window.frame.inset(by: window.safeAreaInsets)
-            view.frame = CGRect(
-                x: maxF.midX - original.width / 2,
-                y: maxF.midY - original.height / 2,
-                width: original.width, height: original.height)
-            _ = controller.perform(NSSelectorFromString(
-                "updateVerticalConstraints"))
-            styleWindowBar(controller, entry: entry)
+            if !isMaximized(view), let window = view.window,
+               let original = (controller.value(
+                   forKey: "originalFrame") as? NSValue)?
+                   .cgRectValue {
+                let maxF = window.frame.inset(
+                    by: window.safeAreaInsets)
+                UIView.performWithoutAnimation {
+                    view.frame = CGRect(
+                        x: maxF.midX - original.width / 2,
+                        y: maxF.midY - original.height / 2,
+                        width: original.width,
+                        height: original.height)
+                    _ = controller.perform(NSSelectorFromString(
+                        "updateVerticalConstraints"))
+                    styleWindowBar(controller, entry: entry)
+                    view.layoutIfNeeded()
+                }
+            }
+            UIView.animate(withDuration: 0.18) { view.alpha = 1 }
         }
     }
 
@@ -479,18 +486,21 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         if #available(iOS 26.0, *) {
             let items = (nav.leftBarButtonItems ?? [])
                 + (nav.rightBarButtonItems ?? [])
+            let color = AppIconLoader.icon(appName: entry.name)
+                .map { tint(for: $0) } ?? .label
             for item in items where item.customView == nil {
                 guard let action = item.action else { continue }
                 var config = UIButton.Configuration.glass()
-                config.image = item.image
-                config.baseForegroundColor = .label
+                config.image = item.image?
+                    .withRenderingMode(.alwaysTemplate)
+                config.baseForegroundColor = color
                 config.contentInsets = .zero
                 config.cornerStyle = .capsule
                 let button = UIButton(configuration: config)
                 button.widthAnchor.constraint(
-                    equalToConstant: 30).isActive = true
+                    equalToConstant: 32).isActive = true
                 button.heightAnchor.constraint(
-                    equalToConstant: 30).isActive = true
+                    equalToConstant: 32).isActive = true
                 button.addAction(UIAction {
                     [weak target = item.target] _ in
                     guard let target else { return }
