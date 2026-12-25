@@ -582,7 +582,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         guard !entries.isEmpty else { return }
         let alert = UIAlertController(
             title: L10n.clearAllTitle,
-            message: L10n.clearAllMessage(entries.count),
+            message: L10n.clearAllMessage(count: entries.count),
             preferredStyle: .alert)
         alert.addAction(UIAlertAction(
             title: L10n.cancel, style: .cancel))
