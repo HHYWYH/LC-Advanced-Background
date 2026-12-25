@@ -62,6 +62,8 @@ final class FloatingOrb: NSObject {
             cachedDock = Self.dockView(of: manager)
         }
         cachedDock?.isHidden = true
+        RunningApps.shared.liveEntries()
+            .forEach(CardSwitcher.syncWindowBar)
 
         let entries = RunningApps.shared.liveEntries()
         guard !entries.isEmpty, !CardSwitcher.shared.isOpen,

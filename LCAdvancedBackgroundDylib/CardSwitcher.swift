@@ -387,16 +387,16 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
               controller.responds(to: maximize) else { return }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         let wasMax = Self.isMaximized(view)
-        if wasMax, let bounds = view.superview?.bounds {
-            // Apps launch maximized, so originalFrame is the
-            // full screen; reset it to the official default
-            // window size (320x480 + 44 bar, centered).
-            let size = bounds.width > bounds.height
-                ? CGSize(width: 480, height: 320 + 44)
-                : CGSize(width: 320, height: 480 + 44)
+        if wasMax, let window = view.window {
+            // originalFrame origin is proportional (upstream
+            // multiplies by screen size), size is in points.
+            let maxF = window.frame.inset(by: window.safeAreaInsets)
+            let size = maxF.width > maxF.height
+                ? CGSize(width: 480, height: 364)
+                : CGSize(width: 320, height: 524)
             let frame = CGRect(
-                x: (bounds.width - size.width) / 2,
-                y: (bounds.height - size.height) / 2,
+                x: (maxF.width - size.width) / 2 / maxF.width,
+                y: (maxF.height - size.height) / 2 / maxF.height,
                 width: size.width, height: size.height)
             controller.setValue(NSValue(cgRect: frame),
                                 forKey: "originalFrame")
@@ -414,6 +414,25 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                 }
                 Self.styleWindowBar(controller, entry: entry)
             }
+        }
+    }
+
+    /// The bar height can stay 0 if the layout refresh ran
+    /// before isMaximized flipped at animation end; repair
+    /// it on the strip's refresh tick.
+    static func syncWindowBar(_ entry: RunningAppEntry) {
+        guard let view = entry.view, !view.isHidden,
+              !isMaximized(view),
+              let controller = view.perform(NSSelectorFromString(
+                  "_viewDelegate"))?
+                  .takeUnretainedValue() as? NSObject,
+              let bar = controller.value(forKey: "navigationBar")
+                  as? UINavigationBar
+        else { return }
+        if bar.isHidden || bar.frame.height < 1 {
+            _ = controller.perform(NSSelectorFromString(
+                "updateVerticalConstraints"))
+            styleWindowBar(controller, entry: entry)
         }
     }
 
