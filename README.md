@@ -1,6 +1,21 @@
+<div align="center">
+
 # LC高级后台
 
-![演示](docs/image.gif)
+**LiveContainer 多任务的 iOS 式卡片后台**
+
+[![Release](https://img.shields.io/github/v/release/HHYWYH/LC-Advanced-Background?style=flat-square)](https://github.com/HHYWYH/LC-Advanced-Background/releases)
+[![Downloads](https://img.shields.io/github/downloads/HHYWYH/LC-Advanced-Background/total?style=flat-square)](https://github.com/HHYWYH/LC-Advanced-Background/releases)
+[![Stars](https://img.shields.io/github/stars/HHYWYH/LC-Advanced-Background?style=flat-square)](https://github.com/HHYWYH/LC-Advanced-Background/stargazers)
+![Platform](https://img.shields.io/badge/platform-iOS-lightgrey?style=flat-square)
+
+[简体中文](#lc高级后台) | [English](#lc-advanced-background-english)
+
+<img src="docs/image.gif" width="320" alt="演示">
+
+</div>
+
+## 功能
 
 LiveContainer 多任务模式的后台切换插件。打开多任务应用时，官方侧栏（Dock）和顶栏（窗口栏）不会出现，应用直接全屏；取而代之的是屏幕边缘一条**透明液态玻璃细条**（可拖动换边、记位置、无数量角标）。
 
@@ -37,11 +52,13 @@ LC 打不开或 Dock 异常时：用「文件」App 进入 LiveContainer 的 `Do
 
 - 不联网、不收集数据；
 - 依赖 LiveContainer 内部类 `MultitaskDockManager` 等内部结构，LC 大版本更新后可能需要适配；
-- 已在 iOS 27.2.1 上测试。
+- 已在 iOS 27.2.1–27.3.1 上测试。
 
 ---
 
 # LC Advanced Background (English)
+
+## Features
 
 A multitask switcher plugin for LiveContainer. When you open a multitask app, the official sidebar (Dock) and top window bar never appear — the app opens full-screen. In their place, a **transparent liquid-glass strip** sits at the screen edge (draggable to either side, position remembered, no badge).
 
@@ -78,4 +95,4 @@ If LiveContainer won't open or the Dock misbehaves: use the Files app to open Li
 
 - No network access, no data collection;
 - Depends on LiveContainer internals such as `MultitaskDockManager`; a major LC update may require adaptation;
-- Tested on iOS 27.2.1.
+- Tested on iOS 27.2.1–27.3.1.
