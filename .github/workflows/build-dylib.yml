@@ -37,7 +37,7 @@ jobs:
         run: |
           DYLIB_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name 'LCAdvancedBackground.dylib' | head -n 1)
           if [ -z "$DYLIB_PATH" ]; then
-            echo "LCEdgeDock.dylib not found in build products" >&2
+            echo "LCAdvancedBackground.dylib not found in build products" >&2
             find build/Build/Products/Release-iphoneos -maxdepth 1 | head -n 50 >&2
             exit 1
           fi
@@ -51,6 +51,7 @@ jobs:
           path: LCAdvancedBackground.dylib
 
       - name: Publish GitHub Release
+        if: ${{ !contains(github.event.head_commit.message, '[test]') }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
