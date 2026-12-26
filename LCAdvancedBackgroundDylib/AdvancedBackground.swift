@@ -101,12 +101,34 @@ final class EdgeDockAutoCollapse: NSObject {
     static let shared = EdgeDockAutoCollapse()
 
     private var started = false
+    private var waiting = false
+    private var retrying = false
     private var manager: NSObject?
 
     private override init() { super.init() }
 
+    // Upstream MultitaskDockManager init force-unwraps
+    // keyWindow!.rootViewController!.view.subviews.first!, and its
+    // keyWindow is (connectedScenes.first as? UIWindowScene)?
+    // .windows.first — NOT UIWindowScene.keyWindow. Keep this
+    // check identical to upstream; do not "fix" it to keyWindow.
+    // Background launches (e.g. locked Refresh All) have no such
+    // hierarchy yet, so touching `shared` there traps (brk 1).
+    private static var isUIReady: Bool {
+        let app = UIApplication.shared
+        guard app.applicationState != .background,
+              let scene = app.connectedScenes.first as? UIWindowScene
+        else { return false }
+        return scene.windows.first?.rootViewController?
+            .view.subviews.first != nil
+    }
+
     func start() {
         guard !started, Self.isHostProcess() else { return }
+        guard Self.isUIReady else {
+            waitForUI()
+            return
+        }
         started = true
         guard let manager = Self.dockManager() else { return }
         self.manager = manager
@@ -116,6 +138,36 @@ final class EdgeDockAutoCollapse: NSObject {
         CloseHook.install()
         Self.mirrorToGroup()
         FloatingOrb.shared.start(manager: manager)
+    }
+
+    private func waitForUI() {
+        guard !waiting else { return }
+        waiting = true
+        for name in [UIApplication.didBecomeActiveNotification,
+                     UIScene.didActivateNotification] {
+            NotificationCenter.default.addObserver(
+                forName: name, object: nil, queue: .main
+            ) { [weak self] _ in self?.retry(20) }
+        }
+        retry(20)   // foreground cold start may lag a beat
+    }
+
+    private func retry(_ left: Int) {
+        guard !retrying, !started else { return }
+        retrying = true
+        step(left)
+    }
+
+    private func step(_ left: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            guard let self else { return }
+            if !self.started, Self.isUIReady { self.start() }
+            if self.started || left == 0 {
+                self.retrying = false
+            } else {
+                self.step(left - 1)
+            }
+        }
     }
 
     /// Host process only: classic guests share the host bundle ID
