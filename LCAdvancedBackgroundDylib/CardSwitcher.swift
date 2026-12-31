@@ -266,11 +266,14 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                     })
             }
         }
-        // Stack entry from a full-screen app: one active
-        // yield to the right after the entrance, revealing
-        // the previous card, then spring back to the focus
-        // page (native switcher hint). Skipped when there
-        // is no previous card or no full-screen front app.
+        // Stack entry from a full-screen app: actively
+        // yield half a page to the right after the
+        // entrance so the previous card is clearly
+        // revealed, and stay yielded like the native
+        // switcher (dragging re-snaps to a page, tapping
+        // either card switches). The earlier 0.16-page
+        // nudge that sprang straight back read as no
+        // yield at all on device.
         if CardStyle.current == .iosStack,
            !UIAccessibility.isReduceMotionEnabled,
            cards.count > 1 {
@@ -281,33 +284,19 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                 } ?? false)
             if focus > 0, hasFront {
                 DispatchQueue.main.asyncAfter(
-                    deadline: .now() + 0.5) { [weak self] in
+                    deadline: .now() + 0.45) { [weak self] in
                     guard let self, self.isOpen,
                           self.snapLink == nil,
                           focus < self.cards.count,
                           let scrollView = self.scrollView
                     else { return }
                     let stride = self.pageStride
-                    let yielded = (CGFloat(focus) - 0.16)
+                    let yielded = (CGFloat(focus) - 0.5)
                         * stride
                     guard abs(scrollView.contentOffset.x
                         - CGFloat(focus) * stride) < 2
                     else { return }
                     self.snap(to: yielded, velocity: 0)
-                    DispatchQueue.main.asyncAfter(
-                        deadline: .now() + 0.55) { [weak self] in
-                        guard let self, self.isOpen,
-                              self.snapLink == nil,
-                              focus < self.cards.count,
-                              let scrollView = self.scrollView,
-                              abs(scrollView.contentOffset.x
-                                  - yielded) < 2
-                        else { return }
-                        self.snap(
-                            to: CGFloat(focus)
-                                * self.pageStride,
-                            velocity: 0)
-                    }
                 }
             }
         }
