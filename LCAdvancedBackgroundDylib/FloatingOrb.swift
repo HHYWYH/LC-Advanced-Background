@@ -580,7 +580,6 @@ final class FloatingOrb: NSObject {
         stack.addArrangedSubview(presetRow)
         let entrySeg = GlassTabSwitch(
             items: [L10n.entryStrip, L10n.entryGesture],
-            icons: ["sidebar.right", "hand.draw"],
             selected: EntryMode.current.rawValue)
         entrySeg.onChange = { [weak self] index in
             guard let self else { return }
@@ -594,8 +593,6 @@ final class FloatingOrb: NSObject {
         }
         let styleSeg = GlassTabSwitch(
             items: [L10n.cardStandard, L10n.cardStack],
-            icons: ["rectangle.grid.1x2",
-                    "square.stack.3d.up"],
             selected: CardStyle.current.rawValue)
         styleSeg.onChange = { index in
             CardStyle.current = CardStyle(
@@ -643,13 +640,15 @@ final class FloatingOrb: NSObject {
             guard let vc, let group, let card, let stack,
                   let controls else { return }
             let size = vc.view.bounds.size
+            stack.setNeedsLayout()
+            stack.layoutIfNeeded()
             let fit = stack.systemLayoutSizeFitting(
                 CGSize(width: 240,
                        height: UIView.layoutFittingCompressedSize.height),
                 withHorizontalFittingPriority: .required,
                 verticalFittingPriority: .fittingSizeLevel)
-            let controlsHeight: CGFloat = 96
-            let gap: CGFloat = 12
+            let controlsHeight: CGFloat = 108
+            let gap: CGFloat = 8
             let maxCardHeight = max(
                 160, size.height - 40 - gap - controlsHeight)
             let cardHeight = min(maxCardHeight, fit.height + 28)
@@ -710,13 +709,26 @@ final class FloatingOrb: NSObject {
 
             let hideSubStack = UIStackView()
             hideSubStack.axis = .vertical
-            hideSubStack.spacing = 4
+            hideSubStack.spacing = 6
             hideSubStack.isHidden = !autoHideOn
             hideSubStack.alpha = autoHideOn ? 1 : 0
             for def in GestureParams.defs where def.group == 3 {
                 let label = UILabel()
                 label.font = .systemFont(ofSize: 13)
+                // Fixed heights + required compression
+                // resistance: without them the nested stack
+                // was squeezed by the outer stack's fitting
+                // pass and the three sliders overlapped with
+                // their labels collapsed to zero height.
+                label.heightAnchor.constraint(
+                    equalToConstant: 18).isActive = true
+                label.setContentCompressionResistancePriority(
+                    .required, for: .vertical)
                 let slider = UISlider()
+                slider.heightAnchor.constraint(
+                    equalToConstant: 31).isActive = true
+                slider.setContentCompressionResistancePriority(
+                    .required, for: .vertical)
                 slider.minimumValue = Float(def.lo)
                 slider.maximumValue = Float(def.hi)
                 slider.value = Float(GestureParams.hostValue(def.key))
@@ -842,12 +854,9 @@ final class FloatingOrb: NSObject {
         // segmented control as flat grey, not liquid glass.
         let entrySeg = GlassTabSwitch(
             items: [L10n.entryStrip, L10n.entryGesture],
-            icons: ["sidebar.right", "hand.draw"],
             selected: EntryMode.current.rawValue)
         let styleSeg = GlassTabSwitch(
             items: [L10n.cardStandard, L10n.cardStack],
-            icons: ["rectangle.grid.1x2",
-                    "square.stack.3d.up"],
             selected: CardStyle.current.rawValue)
         styleSeg.onChange = { index in
             CardStyle.current = CardStyle(
@@ -869,6 +878,8 @@ final class FloatingOrb: NSObject {
                   let scroll, let stack
             else { return }
             let s = vc.view.bounds.size
+            stack.setNeedsLayout()
+            stack.layoutIfNeeded()
             let fit = stack.systemLayoutSizeFitting(
                 CGSize(width: scroll.bounds.width,
                        height: UIView.layoutFittingCompressedSize.height),
@@ -881,8 +892,8 @@ final class FloatingOrb: NSObject {
             // only clamps when the screen is too short, in
             // which case the card content scrolls. The
             // external switches hang below the card.
-            let controlsHeight: CGFloat = 96
-            let gap: CGFloat = 12
+            let controlsHeight: CGFloat = 108
+            let gap: CGFloat = 8
             let maxCardHeight = max(
                 120, s.height - 40 - gap - controlsHeight)
             let h = min(maxCardHeight, fit.height + 28)
@@ -1076,17 +1087,32 @@ final class GlassTabSwitch: UIView, UITabBarDelegate {
     private let tabBar = UITabBar()
     private(set) var selectedIndex: Int
 
-    init(items: [String], icons: [String], selected: Int) {
+    private let itemCount: Int
+
+    init(items: [String], selected: Int) {
+        itemCount = max(items.count, 1)
         selectedIndex = min(max(selected, 0),
                             max(items.count - 1, 0))
         super.init(frame: .zero)
         tabBar.delegate = self
+        // Text only, no icons.
         tabBar.items = items.enumerated().map { index, title in
-            UITabBarItem(
-                title: title,
-                image: UIImage(systemName: icons[index]),
-                tag: index)
+            UITabBarItem(title: title, image: nil, tag: index)
         }
+        // Stretch the floating pill to the full width of
+        // the settings card above it instead of sizing to
+        // its two items.
+        tabBar.itemPositioning = .fill
+        let itemAppearance = UITabBarItem.appearance(
+            whenContainedInInstancesOf: [GlassTabSwitch.self])
+        itemAppearance.setTitleTextAttributes(
+            [.font: UIFont.systemFont(
+                ofSize: 14, weight: .regular)],
+            for: .normal)
+        itemAppearance.setTitleTextAttributes(
+            [.font: UIFont.systemFont(
+                ofSize: 14, weight: .semibold)],
+            for: .selected)
         if !items.isEmpty {
             tabBar.selectedItem = tabBar.items?[selectedIndex]
         }
@@ -1112,7 +1138,15 @@ final class GlassTabSwitch: UIView, UITabBarDelegate {
     required init?(coder: NSCoder) { fatalError() }
 
     override var intrinsicContentSize: CGSize {
-        CGSize(width: UIView.noIntrinsicMetric, height: 44)
+        CGSize(width: UIView.noIntrinsicMetric, height: 50)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if bounds.width > 0 {
+            tabBar.itemWidth =
+                bounds.width / CGFloat(itemCount)
+        }
     }
 
     func tabBar(_ tabBar: UITabBar,
