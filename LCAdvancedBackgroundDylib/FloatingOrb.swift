@@ -604,7 +604,9 @@ final class FloatingOrb: NSObject {
         card.contentView.addSubview(stack)
         vc.view.addSubview(card)
 
-        let bottomBar = Self.makeGlass(radius: 20)
+        // Plain container: glass nested in glass does not
+        // render, so the switches carry the glass themselves.
+        let bottomBar = UIView()
         bottomBar.frame = CGRect(
             x: (size.width - 280) / 2,
             y: card.frame.maxY + 10,
@@ -616,7 +618,7 @@ final class FloatingOrb: NSObject {
         let entrySeg = GlassSegmentedControl(
             items: [L10n.entryStrip, L10n.entryGesture],
             selected: EntryMode.current.rawValue)
-        entrySeg.frame = CGRect(x: 10, y: 8, width: 260, height: 32)
+        entrySeg.frame = CGRect(x: 10, y: 8, width: 260, height: 36)
         entrySeg.onChange = { [weak self] index in
             guard let self else { return }
             EntryMode.current = EntryMode(
@@ -627,18 +629,18 @@ final class FloatingOrb: NSObject {
             }
             self.refresh()
         }
-        bottomBar.contentView.addSubview(entrySeg)
+        bottomBar.addSubview(entrySeg)
 
         let styleSeg = GlassSegmentedControl(
             items: [L10n.cardStandard, L10n.cardStack],
             selected: CardStyle.current.rawValue)
-        styleSeg.frame = CGRect(x: 10, y: 48, width: 260, height: 32)
+        styleSeg.frame = CGRect(x: 10, y: 48, width: 260, height: 36)
         styleSeg.onChange = { index in
             CardStyle.current = CardStyle(
                 rawValue: index) ?? .standard
             CardSwitcher.shared.applyCardStyle()
         }
-        bottomBar.contentView.addSubview(styleSeg)
+        bottomBar.addSubview(styleSeg)
         vc.view.addSubview(bottomBar)
 
         panelWindow.rootViewController = vc
@@ -690,7 +692,9 @@ final class FloatingOrb: NSObject {
         // Both switches live in a separated liquid-glass
         // bar below the card, same as the long-press panel
         // (entry choice also switches back from gesture).
-        let bottomBar = Self.makeGlass(radius: 20)
+        // Plain container: glass nested in glass does not
+        // render, so the switches carry the glass themselves.
+        let bottomBar = UIView()
         bottomBar.autoresizingMask = UIView.AutoresizingMask([
             .flexibleTopMargin, .flexibleBottomMargin,
             .flexibleLeftMargin, .flexibleRightMargin,
@@ -698,7 +702,7 @@ final class FloatingOrb: NSObject {
         let entrySeg = GlassSegmentedControl(
             items: [L10n.entryStrip, L10n.entryGesture],
             selected: EntryMode.current.rawValue)
-        entrySeg.frame = CGRect(x: 10, y: 8, width: 300, height: 32)
+        entrySeg.frame = CGRect(x: 10, y: 8, width: 300, height: 36)
         entrySeg.onChange = { [weak self] index in
             guard let self else { return }
             EntryMode.current = EntryMode(
@@ -707,17 +711,17 @@ final class FloatingOrb: NSObject {
             self.refresh()
             self.showSettingsPanel()
         }
-        bottomBar.contentView.addSubview(entrySeg)
+        bottomBar.addSubview(entrySeg)
         let styleSeg = GlassSegmentedControl(
             items: [L10n.cardStandard, L10n.cardStack],
             selected: CardStyle.current.rawValue)
-        styleSeg.frame = CGRect(x: 10, y: 48, width: 300, height: 32)
+        styleSeg.frame = CGRect(x: 10, y: 48, width: 300, height: 36)
         styleSeg.onChange = { index in
             CardStyle.current = CardStyle(
                 rawValue: index) ?? .standard
             CardSwitcher.shared.applyCardStyle()
         }
-        bottomBar.contentView.addSubview(styleSeg)
+        bottomBar.addSubview(styleSeg)
         vc.view.addSubview(bottomBar)
 
         let bottomH: CGFloat = 88
@@ -999,30 +1003,22 @@ final class FloatingOrb: NSObject {
 final class GlassSegmentedControl: UIView {
     var onChange: ((Int) -> Void)?
     private(set) var selectedIndex: Int
-    private let track = FloatingOrb.makeGlass(radius: 18)
-    private let thumb = FloatingOrb.makeGlass(radius: 15)
+    private let items: [String]
     private var buttons: [UIButton] = []
 
     init(items: [String], selected: Int) {
+        self.items = items
         selectedIndex = selected
         super.init(frame: .zero)
-        track.isUserInteractionEnabled = false
-        thumb.isUserInteractionEnabled = false
-        thumb.contentView.backgroundColor = UIColor.white
-            .withAlphaComponent(0.22)
-        addSubview(track)
-        addSubview(thumb)
-        for (index, title) in items.enumerated() {
-            let button = UIButton(type: .custom)
-            button.setTitle(title, for: .normal)
-            button.setTitleColor(.label, for: .normal)
+        for index in items.indices {
+            let button = UIButton(type: .system)
             button.addAction(UIAction { [weak self] _ in
                 self?.select(index)
             }, for: .touchUpInside)
             addSubview(button)
             buttons.append(button)
         }
-        refreshTitles()
+        refresh()
     }
 
     @available(*, unavailable)
@@ -1036,45 +1032,40 @@ final class GlassSegmentedControl: UIView {
         guard index != selectedIndex,
               buttons.indices.contains(index) else { return }
         selectedIndex = index
-        refreshTitles()
-        UIView.animate(withDuration: 0.28, delay: 0,
-                       usingSpringWithDamping: 0.85,
-                       initialSpringVelocity: 0) {
-            self.layoutThumb()
-        }
+        refresh()
         onChange?(index)
     }
 
-    private func refreshTitles() {
+    /// Selected: prominent (tinted) glass; other: regular.
+    private func refresh() {
         for (index, button) in buttons.enumerated() {
-            button.titleLabel?.font = .systemFont(
-                ofSize: 14,
-                weight: index == selectedIndex
-                    ? .semibold : .regular)
+            let on = index == selectedIndex
+            var config: UIButton.Configuration
+            if #available(iOS 26.0, *) {
+                config = on ? .prominentGlass() : .glass()
+            } else {
+                config = on ? .filled() : .gray()
+            }
+            config.title = items[index]
+            config.cornerStyle = .capsule
+            config.contentInsets = .zero
+            button.configuration = config
         }
-    }
-
-    private func layoutThumb() {
-        guard !buttons.isEmpty else { return }
-        let segment = bounds.width / CGFloat(buttons.count)
-        thumb.frame = CGRect(
-            x: segment * CGFloat(selectedIndex) + 3, y: 3,
-            width: segment - 6, height: bounds.height - 6)
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        track.frame = bounds
-        layoutThumb()
-        let segment = bounds.width
-            / CGFloat(max(buttons.count, 1))
+        let gap: CGFloat = 8
+        let n = CGFloat(max(buttons.count, 1))
+        let width = (bounds.width - gap * (n - 1)) / n
         for (index, button) in buttons.enumerated() {
             button.frame = CGRect(
-                x: segment * CGFloat(index), y: 0,
-                width: segment, height: bounds.height)
+                x: (width + gap) * CGFloat(index), y: 0,
+                width: width, height: bounds.height)
         }
     }
 }
+
 
 final class StripViewController: UIViewController {
     override func viewWillTransition(
