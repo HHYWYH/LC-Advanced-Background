@@ -74,7 +74,10 @@ enum CardStyle: Int {
     case standard = 0, iosStack = 1
     static var current: CardStyle {
         get { CardStyle(rawValue: UserDefaults.standard.integer(forKey: "LCAB.cardStyle")) ?? .standard }
-        set { UserDefaults.standard.set(newValue.rawValue, forKey: "LCAB.cardStyle") }
+        set {
+            UserDefaults.standard.set(newValue.rawValue, forKey: "LCAB.cardStyle")
+            // iOS stack hides lock icons; locked set is kept.
+        }
     }
 }
 
@@ -172,13 +175,13 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         // zero and every card got the side scale, so cards
         // looked equal-sized until the first swipe.
         viewController.view.layoutIfNeeded()
-        if CardStyle.current == .iosStack, let first = cards.first {
+        if let first = cards.first {
+            // Focus the actual front full-screen card in
+            // both styles (registry recency is not z-order:
+            // the front app may not be the most recent).
             let stride = first.bounds.width * 0.80
-            let frontIdx = entries.lastIndex(where: {
-                $0.view.map { !$0.isHidden && Self.isMaximized($0) } ?? false
-            }) ?? max(cards.count - 1, 0)
             scrollView?.contentOffset = CGPoint(
-                x: CGFloat(frontIdx) * stride, y: 0)
+                x: CGFloat(frontEntryIndex()) * stride, y: 0)
         }
         updateScrollEffects()
         viewController.view.alpha = 0
@@ -349,6 +352,32 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         }
     }
 
+    /// Index (in current `entries` order) of the card that
+    /// is actually in front: highest z among visible
+    /// full-screen windows. Falls back to the most recent
+    /// entry when everything is minimized/windowed.
+    private func frontEntryIndex() -> Int {
+        guard !entries.isEmpty else { return 0 }
+        func zOrder(_ entry: RunningAppEntry) -> Int {
+            guard let view = entry.view else { return -1 }
+            return view.superview?.subviews
+                .firstIndex(of: view) ?? -1
+        }
+        let candidates = entries.indices.filter { i in
+            entries[i].view.map {
+                !$0.isHidden && $0.alpha > 0.01
+                    && $0.window != nil && Self.isMaximized($0)
+            } ?? false
+        }
+        if let front = candidates.max(by: {
+            zOrder(entries[$0]) < zOrder(entries[$1])
+        }) {
+            return front
+        }
+        return CardStyle.current == .iosStack
+            ? entries.count - 1 : 0
+    }
+
     private func rebuildCards() {
         guard let scrollView else { return }
         let savedOffset = scrollView.contentOffset
@@ -368,6 +397,8 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             card.onPanEnded = { [weak self] in
                 self?.updateScrollEffects()
             }
+            card.showsStackHeader =
+                CardStyle.current == .iosStack
             card.isLocked = CardStyle.current == .standard
                 && Self.locked.contains(entry.uuid)
             card.onLock = { [weak card] in
@@ -395,12 +426,33 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     }
 
     private var cardSize: CGSize {
-        guard let bounds = rootViewController?.view.bounds
+        guard let root = rootViewController?.view
         else { return CGSize(width: 280, height: 520) }
-        let ratio = bounds.height / max(bounds.width, 1)
-        let h = min(bounds.height * 0.6,
-                    bounds.width * 0.7 * ratio)
-        return CGSize(width: h / ratio, height: h)
+        let bounds = root.bounds
+        let portrait = bounds.height >= bounds.width
+        // Native-switcher proportions measured from device
+        // screenshots; the same size is used for flat cards
+        // (it clears the bottom buttons, see cap below).
+        var width = bounds.width * (portrait ? 0.78 : 0.58)
+        var height = bounds.height * (portrait ? 0.68 : 0.62)
+        let safe = root.safeAreaInsets
+        let maxHeight: CGFloat
+        if CardStyle.current == .iosStack {
+            // No bottom buttons; leave room for the
+            // per-card icon/name above the card.
+            maxHeight = bounds.height - safe.top - 48
+                - safe.bottom - 12
+        } else {
+            // Header above + bottom buttons below.
+            maxHeight = bounds.height - safe.bottom - 56 - 14
+                - 12 - (safe.top + 52)
+        }
+        if height > maxHeight {
+            let scale = max(maxHeight, 1) / height
+            height *= scale
+            width *= scale
+        }
+        return CGSize(width: width, height: height)
     }
 
 
@@ -413,8 +465,21 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         // centered one sits exactly in the middle on top.
         let stride = size.width * 0.80
         let sideInset = (bounds.width - size.width) / 2
-        let scrollY = (bounds.height - size.height) / 2
-            + (isStack ? 12 : -24)
+        let buttonHeight: CGFloat = 56
+        let barY = bounds.height - root.safeAreaInsets.bottom
+            - buttonHeight - 14
+        let scrollY: CGFloat
+        if isStack {
+            scrollY = max(root.safeAreaInsets.top + 48,
+                          (bounds.height - size.height) / 2 + 8)
+        } else {
+            // Never let the enlarged card cover the bottom
+            // buttons; keep the header on screen when room.
+            let desired = (bounds.height - size.height) / 2 - 24
+            let minY = root.safeAreaInsets.top + 52
+            let maxY = barY - 12 - size.height
+            scrollY = min(max(desired, min(minY, maxY)), maxY)
+        }
         scrollView.frame = CGRect(
             x: 0, y: scrollY, width: bounds.width, height: size.height)
         for (index, card) in cards.enumerated() {
@@ -443,13 +508,14 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         headerLabel?.frame = CGRect(
             x: (bounds.width - headerWidth) / 2 + 38, y: headerY,
             width: labelWidth, height: 28)
+        // Stack mode labels every card at its own top-left
+        // (native style); the centered header is flat-only.
+        headerIcon?.isHidden = isStack
+        headerLabel?.isHidden = isStack
 
         let buttonWidth: CGFloat = 88
-        let buttonHeight: CGFloat = 56
         let gap: CGFloat = 14
         let totalWidth = buttonWidth * 3 + gap * 2
-        let barY = bounds.height - root.safeAreaInsets.bottom
-            - buttonHeight - 14
         for index in 0..<3 {
             let x = (bounds.width - totalWidth) / 2
                 + CGFloat(index) * (buttonWidth + gap)
@@ -492,6 +558,11 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             let distance = abs(card.center.x - centerX)
             if isStack {
                 let u = (card.center.x - centerX) / stride
+                // Native avoidance: the front card sits
+                // shifted right so the previous app peeks
+                // out on the left; the shift decays with
+                // depth so each older card is exposed more.
+                let avoid = card.bounds.width * 0.07
                 if u <= 0 {
                     // 左侧历史堆叠：指数收敛回拉露边 + 缩小渐隐
                     let depth = -u
@@ -499,6 +570,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                     let fanLeft = -stride * 0.48
                         * (1 - pow(0.56, depth))
                     let tx = depth * stride + fanLeft + 12
+                        + avoid * pow(0.55, depth)
                     card.transform = CGAffineTransform(
                         translationX: tx, y: 0)
                         .scaledBy(x: scale, y: scale)
@@ -507,7 +579,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                     card.layer.zPosition = 100 - depth
                 } else {
                     // 右侧滑出：拉开间距向右移出，不遮挡当前主卡
-                    let tx = u * stride * 0.35 + 12
+                    let tx = u * stride * 0.35 + 12 + avoid
                     let scale = min(1.03, 1 + u * 0.02)
                     card.transform = CGAffineTransform(
                         translationX: tx, y: 0)
@@ -563,17 +635,24 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     // MARK: - Actions
 
     func applyCardStyle() {
+        if CardStyle.current == .iosStack {
+            Self.locked.removeAll()
+        }
         guard isOpen, let scrollView else { return }
         rebuildCards()
         if let bounds = rootViewController?.view.bounds {
             layout(bounds: bounds)
         }
         if let first = cards.first {
+            // Focus the actual front card, not simply the
+            // last/most-recent one: after flat -> stack the
+            // front card must be topmost with nothing
+            // peeking on its right.
             let stride = first.bounds.width * 0.80
-            let targetX = CardStyle.current == .iosStack
-                ? CGFloat(max(cards.count - 1, 0)) * stride : 0
             scrollView.setContentOffset(
-                CGPoint(x: targetX, y: 0), animated: false)
+                CGPoint(x: CGFloat(frontEntryIndex()) * stride,
+                        y: 0),
+                animated: false)
         }
         updateScrollEffects()
     }
@@ -1407,6 +1486,16 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
     private let faceImageView = UIImageView()
     private let iconView = UIImageView()
     private let nameLabel = UILabel()
+    private let headerIconView = UIImageView()
+    private let headerNameLabel = UILabel()
+    /// Native stack labelling: icon + name above the
+    /// card's top-left, on every card (not just focused).
+    var showsStackHeader = false {
+        didSet {
+            headerIconView.isHidden = !showsStackHeader
+            headerNameLabel.isHidden = !showsStackHeader
+        }
+    }
     static var snapshots: [String: UIView] = [:]
     private var snapshot: UIView?
     private let gradientLayer = CAGradientLayer()
@@ -1455,8 +1544,25 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
         nameLabel.textAlignment = .center
         innerView.addSubview(nameLabel)
 
+        headerIconView.contentMode = .scaleAspectFit
+        headerIconView.layer.cornerRadius = 7
+        headerIconView.layer.masksToBounds = true
+        headerIconView.isHidden = true
+        addSubview(headerIconView)
+        headerNameLabel.text = entry.name
+        headerNameLabel.textColor = .white
+        headerNameLabel.font = .systemFont(
+            ofSize: 15, weight: .semibold)
+        headerNameLabel.layer.shadowColor = UIColor.black.cgColor
+        headerNameLabel.layer.shadowOpacity = 0.55
+        headerNameLabel.layer.shadowRadius = 4
+        headerNameLabel.layer.shadowOffset = .zero
+        headerNameLabel.isHidden = true
+        addSubview(headerNameLabel)
+
         faceImageView.isHidden = true
         iconView.image = AppIconLoader.icon(appName: entry.name)
+        headerIconView.image = iconView.image
 
 
         // Host preview fallback: snapshotView may carry the
@@ -1537,6 +1643,11 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
             width: bounds.width - 32, height: 24)
         lockIcon.frame = CGRect(
             x: bounds.width - 40, y: 12, width: 28, height: 28)
+        headerIconView.frame = CGRect(
+            x: 2, y: -40, width: 28, height: 28)
+        headerNameLabel.frame = CGRect(
+            x: 38, y: -40,
+            width: max(bounds.width - 40, 0), height: 28)
     }
 
     @objc private func cardTapped() { onTap?() }

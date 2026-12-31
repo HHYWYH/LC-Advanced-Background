@@ -59,6 +59,17 @@ final class FloatingOrb: NSObject {
 
     func start(manager: NSObject) {
         self.manager = manager
+        // Auto-hide defaults to off. One-time migration:
+        // builds that stored an explicit on during testing
+        // are reset to the default once; the user can turn
+        // it back on afterwards and it will stick.
+        defaults.register(defaults: [StripKey.autoHide: false])
+        if defaults.object(
+            forKey: "LCAB.autoHideDefaultOffV39") == nil {
+            defaults.set(false, forKey: StripKey.autoHide)
+            defaults.set(true,
+                         forKey: "LCAB.autoHideDefaultOffV39")
+        }
         timer?.invalidate()
         let timer = Timer(timeInterval: 0.3, repeats: true) {
             [weak self] _ in self?.refresh()
@@ -136,11 +147,13 @@ final class FloatingOrb: NSObject {
         let previewingEarly = previewHideAt.map {
             Date() < $0
         } ?? false
+        // Pure-gesture mode never leaves the strip as a
+        // fallback, not even with everything minimized or
+        // on the LC home page.
         let gestureHidden = EntryMode.current == .gesture
-            && SwipeUpTest.frontIsFullscreen()
         guard !entries.isEmpty,
               (!CardSwitcher.shared.isOpen || previewingEarly),
-              (!gestureHidden || previewingEarly),
+              !gestureHidden,
               let scene = UIApplication.shared.connectedScenes
                 .compactMap({ $0 as? UIWindowScene }).first
         else {
@@ -600,32 +613,31 @@ final class FloatingOrb: NSObject {
             .flexibleTopMargin, .flexibleBottomMargin,
             .flexibleLeftMargin, .flexibleRightMargin,
         ])
-        let entrySeg = UISegmentedControl(
-            items: [L10n.entryStrip, L10n.entryGesture])
-        entrySeg.selectedSegmentIndex = EntryMode.current.rawValue
+        let entrySeg = GlassSegmentedControl(
+            items: [L10n.entryStrip, L10n.entryGesture],
+            selected: EntryMode.current.rawValue)
         entrySeg.frame = CGRect(x: 10, y: 8, width: 260, height: 32)
-        entrySeg.addAction(UIAction { [weak self, weak entrySeg] _ in
-            guard let self, let entrySeg else { return }
+        entrySeg.onChange = { [weak self] index in
+            guard let self else { return }
             EntryMode.current = EntryMode(
-                rawValue: entrySeg.selectedSegmentIndex) ?? .strip
+                rawValue: index) ?? .strip
             SwipeUpTest.refresh(force: true)
             if EntryMode.current == .gesture {
                 self.closePanel()
             }
             self.refresh()
-        }, for: .valueChanged)
+        }
         bottomBar.contentView.addSubview(entrySeg)
 
-        let styleSeg = UISegmentedControl(
-            items: [L10n.cardStandard, L10n.cardStack])
-        styleSeg.selectedSegmentIndex = CardStyle.current.rawValue
+        let styleSeg = GlassSegmentedControl(
+            items: [L10n.cardStandard, L10n.cardStack],
+            selected: CardStyle.current.rawValue)
         styleSeg.frame = CGRect(x: 10, y: 48, width: 260, height: 32)
-        styleSeg.addAction(UIAction { [weak styleSeg] _ in
-            guard let styleSeg else { return }
+        styleSeg.onChange = { index in
             CardStyle.current = CardStyle(
-                rawValue: styleSeg.selectedSegmentIndex) ?? .standard
+                rawValue: index) ?? .standard
             CardSwitcher.shared.applyCardStyle()
-        }, for: .valueChanged)
+        }
         bottomBar.contentView.addSubview(styleSeg)
         vc.view.addSubview(bottomBar)
 
@@ -675,8 +687,44 @@ final class FloatingOrb: NSObject {
             x: 0, y: 0, width: scroll.bounds.width, height: 10)
         scroll.addSubview(stack)
 
-        let relayout = { [weak vc, weak card, weak scroll, weak stack] in
-            guard let vc, let card, let scroll, let stack else { return }
+        // Both switches live in a separated liquid-glass
+        // bar below the card, same as the long-press panel
+        // (entry choice also switches back from gesture).
+        let bottomBar = Self.makeGlass(radius: 20)
+        bottomBar.autoresizingMask = UIView.AutoresizingMask([
+            .flexibleTopMargin, .flexibleBottomMargin,
+            .flexibleLeftMargin, .flexibleRightMargin,
+        ])
+        let entrySeg = GlassSegmentedControl(
+            items: [L10n.entryStrip, L10n.entryGesture],
+            selected: EntryMode.current.rawValue)
+        entrySeg.frame = CGRect(x: 10, y: 8, width: 300, height: 32)
+        entrySeg.onChange = { [weak self] index in
+            guard let self else { return }
+            EntryMode.current = EntryMode(
+                rawValue: index) ?? .strip
+            SwipeUpTest.refresh(force: true)
+            self.refresh()
+            self.showSettingsPanel()
+        }
+        bottomBar.contentView.addSubview(entrySeg)
+        let styleSeg = GlassSegmentedControl(
+            items: [L10n.cardStandard, L10n.cardStack],
+            selected: CardStyle.current.rawValue)
+        styleSeg.frame = CGRect(x: 10, y: 48, width: 300, height: 32)
+        styleSeg.onChange = { index in
+            CardStyle.current = CardStyle(
+                rawValue: index) ?? .standard
+            CardSwitcher.shared.applyCardStyle()
+        }
+        bottomBar.contentView.addSubview(styleSeg)
+        vc.view.addSubview(bottomBar)
+
+        let bottomH: CGFloat = 88
+        let relayout = { [weak vc, weak card, weak scroll,
+                          weak stack, weak bottomBar] in
+            guard let vc, let card, let scroll, let stack,
+                  let bottomBar else { return }
             let s = vc.view.bounds.size
             let fit = stack.systemLayoutSizeFitting(
                 CGSize(width: scroll.bounds.width,
@@ -685,49 +733,42 @@ final class FloatingOrb: NSObject {
                 verticalFittingPriority: .fittingSizeLevel)
             stack.frame.size.height = fit.height
             scroll.contentSize = fit
-            let h = min(s.height - 100, fit.height + 28)
+            let h = min(s.height - 100 - bottomH - 10,
+                        fit.height + 28)
+            let totalH = h + 10 + bottomH
             card.frame = CGRect(
                 x: (s.width - 320) / 2,
-                y: (s.height - h) / 2,
+                y: (s.height - totalH) / 2,
                 width: 320, height: h)
+            bottomBar.frame = CGRect(
+                x: (s.width - 320) / 2,
+                y: card.frame.maxY + 10,
+                width: 320, height: bottomH)
         }
-
-        // 顶部：入口二选一（纯手势下在此切回细条）
-        let entrySeg = UISegmentedControl(
-            items: [L10n.entryStrip, L10n.entryGesture])
-        entrySeg.selectedSegmentIndex = EntryMode.current.rawValue
-        entrySeg.addAction(UIAction { [weak self, weak entrySeg] _ in
-            guard let self, let entrySeg else { return }
-            EntryMode.current = EntryMode(
-                rawValue: entrySeg.selectedSegmentIndex) ?? .strip
-            SwipeUpTest.refresh(force: true)
-            self.refresh()
-            self.showSettingsPanel()
-        }, for: .valueChanged)
-        stack.addArrangedSubview(entrySeg)
-
-        let styleSeg = UISegmentedControl(
-            items: [L10n.cardStandard, L10n.cardStack])
-        styleSeg.selectedSegmentIndex = CardStyle.current.rawValue
-        styleSeg.addAction(UIAction { [weak styleSeg] _ in
-            guard let styleSeg else { return }
-            CardStyle.current = CardStyle(
-                rawValue: styleSeg.selectedSegmentIndex) ?? .standard
-            CardSwitcher.shared.applyCardStyle()
-        }, for: .valueChanged)
-        stack.addArrangedSubview(styleSeg)
 
         if EntryMode.current == .strip {
             // 纯细条：自动隐藏展开式设置（不显示自动调节）
             let hideRow = UIStackView()
             hideRow.axis = .horizontal
             hideRow.alignment = .center
+            hideRow.spacing = 12
+            hideRow.layoutMargins = UIEdgeInsets(
+                top: 0, left: 0, bottom: 0, right: 6)
+            hideRow.isLayoutMarginsRelativeArrangement = true
             let hideLabel = UILabel()
             hideLabel.text = L10n.autoHide
             hideLabel.font = .systemFont(ofSize: 14)
+            hideLabel.setContentHuggingPriority(
+                .defaultLow, for: .horizontal)
+            hideLabel.setContentCompressionResistancePriority(
+                .defaultLow, for: .horizontal)
             hideRow.addArrangedSubview(hideLabel)
             let hideSwitch = UISwitch()
             hideSwitch.isOn = autoHideOn
+            hideSwitch.setContentHuggingPriority(
+                .required, for: .horizontal)
+            hideSwitch.setContentCompressionResistancePriority(
+                .required, for: .horizontal)
             hideRow.addArrangedSubview(hideSwitch)
             stack.addArrangedSubview(hideRow)
 
@@ -817,12 +858,24 @@ final class FloatingOrb: NSObject {
             let tuneRow = UIStackView()
             tuneRow.axis = .horizontal
             tuneRow.alignment = .center
+            tuneRow.spacing = 12
+            tuneRow.layoutMargins = UIEdgeInsets(
+                top: 0, left: 0, bottom: 0, right: 6)
+            tuneRow.isLayoutMarginsRelativeArrangement = true
             let tuneLabel = UILabel()
             tuneLabel.text = L10n.isChinese
-                ? "自动调节（实验）" : "Auto-tune (Experimental)"
+                ? "自动调节" : "Auto-tune"
             tuneLabel.font = .systemFont(ofSize: 14)
+            tuneLabel.setContentHuggingPriority(
+                .defaultLow, for: .horizontal)
+            tuneLabel.setContentCompressionResistancePriority(
+                .defaultLow, for: .horizontal)
             tuneRow.addArrangedSubview(tuneLabel)
             let tuneSwitch = UISwitch()
+            tuneSwitch.setContentHuggingPriority(
+                .required, for: .horizontal)
+            tuneSwitch.setContentCompressionResistancePriority(
+                .required, for: .horizontal)
             tuneSwitch.isOn = AutoTune.enabled
             tuneSwitch.addAction(UIAction { [weak tuneSwitch] _ in
                 guard let tuneSwitch else { return }
@@ -939,6 +992,89 @@ final class FloatingOrb: NSObject {
     }
 }
 
+
+/// Two-choice switch rendered as liquid glass: a glass
+/// track with a glass thumb sliding under the titles,
+/// instead of the opaque system segmented control.
+final class GlassSegmentedControl: UIView {
+    var onChange: ((Int) -> Void)?
+    private(set) var selectedIndex: Int
+    private let track = FloatingOrb.makeGlass(radius: 18)
+    private let thumb = FloatingOrb.makeGlass(radius: 15)
+    private var buttons: [UIButton] = []
+
+    init(items: [String], selected: Int) {
+        selectedIndex = selected
+        super.init(frame: .zero)
+        track.isUserInteractionEnabled = false
+        thumb.isUserInteractionEnabled = false
+        thumb.contentView.backgroundColor = UIColor.white
+            .withAlphaComponent(0.22)
+        addSubview(track)
+        addSubview(thumb)
+        for (index, title) in items.enumerated() {
+            let button = UIButton(type: .custom)
+            button.setTitle(title, for: .normal)
+            button.setTitleColor(.label, for: .normal)
+            button.addAction(UIAction { [weak self] _ in
+                self?.select(index)
+            }, for: .touchUpInside)
+            addSubview(button)
+            buttons.append(button)
+        }
+        refreshTitles()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var intrinsicContentSize: CGSize {
+        CGSize(width: UIView.noIntrinsicMetric, height: 36)
+    }
+
+    private func select(_ index: Int) {
+        guard index != selectedIndex,
+              buttons.indices.contains(index) else { return }
+        selectedIndex = index
+        refreshTitles()
+        UIView.animate(withDuration: 0.28, delay: 0,
+                       usingSpringWithDamping: 0.85,
+                       initialSpringVelocity: 0) {
+            self.layoutThumb()
+        }
+        onChange?(index)
+    }
+
+    private func refreshTitles() {
+        for (index, button) in buttons.enumerated() {
+            button.titleLabel?.font = .systemFont(
+                ofSize: 14,
+                weight: index == selectedIndex
+                    ? .semibold : .regular)
+        }
+    }
+
+    private func layoutThumb() {
+        guard !buttons.isEmpty else { return }
+        let segment = bounds.width / CGFloat(buttons.count)
+        thumb.frame = CGRect(
+            x: segment * CGFloat(selectedIndex) + 3, y: 3,
+            width: segment - 6, height: bounds.height - 6)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        track.frame = bounds
+        layoutThumb()
+        let segment = bounds.width
+            / CGFloat(max(buttons.count, 1))
+        for (index, button) in buttons.enumerated() {
+            button.frame = CGRect(
+                x: segment * CGFloat(index), y: 0,
+                width: segment, height: bounds.height)
+        }
+    }
+}
 
 final class StripViewController: UIViewController {
     override func viewWillTransition(
