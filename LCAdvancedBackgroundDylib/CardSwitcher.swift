@@ -91,6 +91,9 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     private weak var rootViewController: UIViewController?
     private var scrollView: UIScrollView?
     private var bottomButtonCount = 1
+    /// Set when the clear button's long press fires, so the
+    /// touch-up that ends the press does not also clear.
+    private var clearLongPressed = false
     private var headerIcon: UIImageView?
     private var headerLabel: UILabel?
     private var cards: [SwitcherCardView] = []
@@ -370,8 +373,8 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         // Bottom actions: three independent liquid-glass buttons
         // (minimize / clear / collapse), thumb reach.
         // Flat mode keeps only the clear button; minimize
-        // is the blank-area tap and settings is reached
-        // from the strip long-press / stack swipe-down.
+        // is the blank-area tap and long-pressing clear
+        // opens settings (the old gear button's action).
         // ("chevron.down", L10n.minimize, .systemBlue,
         //  #selector(minimizeAllTapped)),
         // ("gearshape", L10n.settings,
@@ -406,6 +409,18 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             button.configuration = config
             button.addTarget(self, action: action.3,
                              for: .touchUpInside)
+            // Long-press clear -> settings panel (former
+            // gear button). cancelsTouchesInView stops the
+            // button's touch-up; clearLongPressed is a
+            // belt-and-braces guard in clearAllTapped.
+            let longPress = UILongPressGestureRecognizer(
+                target: self,
+                action: #selector(clearLongPressed(_:)))
+            longPress.minimumPressDuration = 0.45
+            button.addGestureRecognizer(longPress)
+            button.addTarget(
+                self, action: #selector(clearTouchDown),
+                for: .touchDown)
             root.addSubview(button)
         }
     }
@@ -698,6 +713,19 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     }
     @objc private func settingsTapped() {
         FloatingOrb.shared.showSettingsPanel()
+    }
+
+    @objc private func clearTouchDown() {
+        clearLongPressed = false
+    }
+
+    @objc private func clearLongPressed(
+        _ recognizer: UILongPressGestureRecognizer) {
+        guard recognizer.state == .began else { return }
+        clearLongPressed = true
+        UIImpactFeedbackGenerator(style: .medium)
+            .impactOccurred()
+        settingsTapped()
     }
 
     @objc private func backgroundTapped() {
@@ -1492,6 +1520,9 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     }
 
     @objc private func clearAllTapped() {
+        // The touch-up ending a long press (settings) must
+        // not fall through to clearing.
+        guard !clearLongPressed else { return }
         let entries = RunningApps.shared.liveEntries()
             .filter { !Self.locked.contains($0.uuid) }
         guard !entries.isEmpty else { return }
