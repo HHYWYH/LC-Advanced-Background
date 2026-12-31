@@ -588,8 +588,6 @@ final class FloatingOrb: NSObject {
             }
             self.refresh()
         }
-        stack.addArrangedSubview(entrySeg)
-        stack.setCustomSpacing(8, after: entrySeg)
         let styleSeg = GlassSegmentedControl(
             items: [L10n.cardStandard, L10n.cardStack],
             selected: CardStyle.current.rawValue)
@@ -598,8 +596,16 @@ final class FloatingOrb: NSObject {
                 rawValue: index) ?? .standard
             CardSwitcher.shared.applyCardStyle()
         }
-        stack.addArrangedSubview(styleSeg)
-        stack.setCustomSpacing(8, after: styleSeg)
+        // The two switches sit below and outside the glass
+        // card: nested inside it, iOS drops the native
+        // segmented control to a flat grey fill instead of
+        // liquid glass.
+        let controls = UIStackView(
+            arrangedSubviews: [entrySeg, styleSeg])
+        controls.axis = .vertical
+        controls.spacing = 8
+        controls.distribution = .fillEqually
+        stack.setCustomSpacing(8, after: presetRow)
         let logLabel = UILabel()
         logLabel.font = .monospacedSystemFont(
             ofSize: 10, weight: .regular)
@@ -616,17 +622,31 @@ final class FloatingOrb: NSObject {
                    height: UIView.layoutFittingCompressedSize.height),
             withHorizontalFittingPriority: .required,
             verticalFittingPriority: .fittingSizeLevel)
-        card.frame = CGRect(
+        // Card height adapts to its content; the external
+        // switches (36 + 8 + 36) hang below it. The group
+        // keeps card and switches centered together.
+        let cardHeight = fit.height + 28
+        let controlsHeight: CGFloat = 80
+        let gap: CGFloat = 12
+        let totalHeight = cardHeight + gap + controlsHeight
+        let group = UIView(frame: CGRect(
             x: (size.width - 280) / 2,
-            y: (size.height - fit.height - 28) / 2,
-            width: 280, height: fit.height + 28)
-        card.autoresizingMask = UIView.AutoresizingMask([
+            y: max(20, (size.height - totalHeight) / 2),
+            width: 280, height: totalHeight))
+        group.autoresizingMask = UIView.AutoresizingMask([
             .flexibleTopMargin, .flexibleBottomMargin,
             .flexibleLeftMargin, .flexibleRightMargin,
         ])
+        card.frame = CGRect(
+            x: 0, y: 0, width: 280, height: cardHeight)
         stack.frame = card.bounds.insetBy(dx: 20, dy: 14)
         card.contentView.addSubview(stack)
-        vc.view.addSubview(card)
+        controls.frame = CGRect(
+            x: 0, y: cardHeight + gap,
+            width: 280, height: controlsHeight)
+        group.addSubview(card)
+        group.addSubview(controls)
+        vc.view.addSubview(group)
 
         panelWindow.rootViewController = vc
         panelWindow.isHidden = false
@@ -652,15 +672,18 @@ final class FloatingOrb: NSObject {
         vc.view.addSubview(bg)
 
         let card = Self.makeGlass(radius: 24)
-        let size = vc.view.bounds.size
-        card.frame = CGRect(
-            x: (size.width - 320) / 2, y: 60,
-            width: 320, height: 200)
-        card.autoresizingMask = UIView.AutoresizingMask([.flexibleTopMargin,
-                                 .flexibleBottomMargin,
-                                 .flexibleLeftMargin,
-                                 .flexibleRightMargin])
-        vc.view.addSubview(card)
+        // Group centers the glass card plus the external
+        // switch stack below it as one unit.
+        let group = UIView()
+        group.autoresizingMask = UIView.AutoresizingMask([
+            .flexibleTopMargin, .flexibleBottomMargin,
+            .flexibleLeftMargin, .flexibleRightMargin,
+        ])
+        vc.view.addSubview(group)
+        // Provisional frame so the scroll/stack widths are
+        // valid before the first relayout() sizes the card.
+        card.frame = CGRect(x: 0, y: 0, width: 320, height: 200)
+        group.addSubview(card)
 
         let scroll = UIScrollView(
             frame: card.bounds.insetBy(dx: 20, dy: 14))
@@ -674,9 +697,10 @@ final class FloatingOrb: NSObject {
             x: 0, y: 0, width: scroll.bounds.width, height: 10)
         scroll.addSubview(stack)
 
-        // Both switches live inside the same glass card,
-        // below the mode-specific settings (added to the
-        // stack after those rows are built).
+        // Both switches live below and outside the glass
+        // card (added to the group, not the card stack):
+        // nested inside glass, iOS renders the native
+        // segmented control as flat grey, not liquid glass.
         let entrySeg = GlassSegmentedControl(
             items: [L10n.entryStrip, L10n.entryGesture],
             selected: EntryMode.current.rawValue)
@@ -689,9 +713,18 @@ final class FloatingOrb: NSObject {
             CardSwitcher.shared.applyCardStyle()
         }
 
-        let relayout = { [weak vc, weak card, weak scroll,
+        let controls = UIStackView(
+            arrangedSubviews: [entrySeg, styleSeg])
+        controls.axis = .vertical
+        controls.spacing = 8
+        controls.distribution = .fillEqually
+        group.addSubview(controls)
+
+        let relayout = { [weak vc, weak group, weak card,
+                          weak controls, weak scroll,
                           weak stack] in
-            guard let vc, let card, let scroll, let stack
+            guard let vc, let group, let card, let controls,
+                  let scroll, let stack
             else { return }
             let s = vc.view.bounds.size
             let fit = stack.systemLayoutSizeFitting(
@@ -701,16 +734,27 @@ final class FloatingOrb: NSObject {
                 verticalFittingPriority: .fittingSizeLevel)
             stack.frame.size.height = fit.height
             scroll.contentSize = fit
-            // Unified height for both entry modes (sized
-            // for the strip mode with auto-hide expanded)
-            // so rebuilding the panel on an entry switch
-            // never changes the card size or flashes, and
-            // the expanded auto-hide rows always fit.
-            let h = min(s.height - 100, max(fit.height + 28, 340))
-            card.frame = CGRect(
+            // Card height adapts to the visible content
+            // (no unified height across entry modes); it
+            // only clamps when the screen is too short, in
+            // which case the card content scrolls. The
+            // external switches hang below the card.
+            let controlsHeight: CGFloat = 80
+            let gap: CGFloat = 12
+            let maxCardHeight = max(
+                120, s.height - 40 - gap - controlsHeight)
+            let h = min(maxCardHeight, fit.height + 28)
+            let totalHeight = h + gap + controlsHeight
+            group.frame = CGRect(
                 x: (s.width - 320) / 2,
-                y: (s.height - h) / 2,
-                width: 320, height: h)
+                y: max(20, (s.height - totalHeight) / 2),
+                width: 320, height: totalHeight)
+            card.frame = CGRect(
+                x: 0, y: 0, width: 320, height: h)
+            scroll.frame = card.bounds.insetBy(dx: 20, dy: 14)
+            controls.frame = CGRect(
+                x: 0, y: h + gap,
+                width: 320, height: controlsHeight)
         }
 
         // Only the current mode's section is visible; an
@@ -880,13 +924,11 @@ final class FloatingOrb: NSObject {
             SwipeUpTest.refresh(force: true)
             self.refresh()
             // Rebuild the whole panel for the new mode;
-            // the unified card height keeps the rebuild
-            // from flashing or jumping. (In-place section
-            // swapping corrupted the layout on device.)
+            // the card height adapts to the new content.
+            // (In-place section swapping corrupted the
+            // layout on device.)
             self.showSettingsPanel()
         }
-        stack.addArrangedSubview(entrySeg)
-        stack.addArrangedSubview(styleSeg)
         relayout()
         panelWindow.rootViewController = vc
         panelWindow.isHidden = false

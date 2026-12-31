@@ -267,13 +267,12 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             }
         }
         // Stack entry from a full-screen app: actively
-        // yield half a page to the right after the
-        // entrance so the previous card is clearly
-        // revealed, and stay yielded like the native
-        // switcher (dragging re-snaps to a page, tapping
-        // either card switches). The earlier 0.16-page
-        // nudge that sprang straight back read as no
-        // yield at all on device.
+        // yield to the right after the entrance and stay
+        // there, like the native switcher (dragging
+        // re-snaps to a page, tapping either card
+        // switches). 0.375 page leaves the previous card
+        // exposed by about the same width as the adjusted
+        // right-hand card (~116pt on a 402pt-wide screen).
         if CardStyle.current == .iosStack,
            !UIAccessibility.isReduceMotionEnabled,
            cards.count > 1 {
@@ -291,7 +290,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                           let scrollView = self.scrollView
                     else { return }
                     let stride = self.pageStride
-                    let yielded = (CGFloat(focus) - 0.5)
+                    let yielded = (CGFloat(focus) - 0.375)
                         * stride
                     guard abs(scrollView.contentOffset.x
                         - CGFloat(focus) * stride) < 2
@@ -553,17 +552,16 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                 let scale = 0.685 + 0.0105 * p
                 let baseX = (113 + 88 * exp(1.0155 * p))
                     * w / 402
-                // Right-hand cards yield further right:
-                // first by one third of their exposed
-                // width, then by one quarter of what is
-                // still exposed (p = 1: ~186pt exposed,
-                // +62pt then +31pt = +93pt, leaving ~93pt
-                // showing), so the focus card stays
-                // readable. Smoothstep keeps p = 0
-                // anchored and the curve smooth.
+                // Right-hand cards yield right, then come
+                // back left by one quarter of the width
+                // that was showing (p = 1: ~186pt exposed
+                // before yielding, +93pt left ~93pt
+                // showing; moving back ~23pt leaves ~116pt
+                // showing). Smoothstep keeps p = 0 anchored
+                // and the curve smooth.
                 let exposed = max(0, w - (baseX - w * scale / 2))
                 let t = min(max(p, 0), 1)
-                let centerX = baseX + exposed / 2
+                let centerX = baseX + exposed * 3 / 8
                     * t * t * (3 - 2 * t)
                 // Cards live in scroll content coordinates;
                 // adding the offset pins them to the screen
@@ -695,11 +693,8 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     }
 
     @objc private func backgroundTapped() {
-        if CardStyle.current == .iosStack {
-            minimizeAllTapped()
-        } else {
-            dismiss()
-        }
+        // Blank-area tap minimizes in both card styles.
+        minimizeAllTapped()
     }
 
     /// Long press on a card: switch to the app and flip it
@@ -1492,49 +1487,41 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         let entries = RunningApps.shared.liveEntries()
             .filter { !Self.locked.contains($0.uuid) }
         guard !entries.isEmpty else { return }
-        let alert = UIAlertController(
-            title: L10n.clearAllTitle,
-            message: L10n.clearAllMessage(count: entries.count),
-            preferredStyle: .alert)
-        alert.addAction(UIAlertAction(
-            title: L10n.cancel, style: .cancel))
-        alert.addAction(UIAlertAction(
-            title: L10n.closeAll, style: .destructive) { [weak self] _ in
+        // No confirmation: clear immediately, keeping the
+        // staggered fly-out animation.
+        let targets = cards.filter {
+            !Self.locked.contains($0.entryUUID)
+        }
+        for card in targets {
+            card.animateUpAndOut()
+        }
+        let total = 0.3 + Double(max(targets.count - 1, 0)) * 0.05
+        DispatchQueue.main.asyncAfter(deadline: .now() + total) {
+            [weak self] in
             guard let self else { return }
-            let targets = cards.filter {
-                !Self.locked.contains($0.entryUUID)
+            for entry in entries {
+                self.terminate(entry)
+                RunningApps.shared.unregister(uuid: entry.uuid)
             }
-            for card in targets {
-                card.animateUpAndOut()
-            }
-            let total = 0.3 + Double(max(targets.count - 1, 0)) * 0.05
-            DispatchQueue.main.asyncAfter(deadline: .now() + total) {
-                for entry in entries {
-                    self.terminate(entry)
-                    RunningApps.shared.unregister(uuid: entry.uuid)
+            if Self.locked.isEmpty {
+                self.dismiss(animated: false)
+            } else {
+                // Keep locked cards as-is (no rebuild, so
+                // their size/scale does not jump); just
+                // drop cleared cards.
+                for card in targets {
+                    card.removeFromSuperview()
                 }
-                if Self.locked.isEmpty {
-                    self.dismiss(animated: false)
-                } else {
-                    // Keep locked cards as-is (no rebuild, so
-                    // their size/scale does not jump); just
-                    // drop cleared cards and re-layout.
-                    for card in targets {
-                        card.removeFromSuperview()
-                    }
-                    self.cards.removeAll {
-                        !Self.locked.contains($0.entryUUID)
-                    }
-                    self.entries = RunningApps.shared
-                        .liveEntries()
-                    // Locked cards stay exactly where they
-                    // are: no re-layout, no offset change.
+                self.cards.removeAll {
+                    !Self.locked.contains($0.entryUUID)
                 }
+                self.entries = RunningApps.shared
+                    .liveEntries()
+                // Locked cards stay exactly where they
+                // are: no re-layout, no offset change.
             }
-        })
-        rootViewController?.present(alert, animated: true)
+        }
     }
-
     @objc private func minimizeAllTapped() {
         if let manager {
             let selector = NSSelectorFromString(
@@ -1599,7 +1586,10 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
         }
     }
     private let lockIcon = UIImageView(
-        image: UIImage(systemName: "lock.fill"))
+        image: UIImage(
+            systemName: "lock.fill",
+            withConfiguration: UIImage.SymbolConfiguration(
+                pointSize: 30, weight: .semibold)))
     let innerView = UIView()
 
     private let entry: RunningAppEntry
@@ -1765,8 +1755,11 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
         nameLabel.frame = CGRect(
             x: 16, y: iconView.frame.maxY + 16,
             width: bounds.width - 32, height: 24)
+        // Centered on the card's top-right corner arc
+        // (radius 62 in card coordinates); the 30pt glyph
+        // renders at ~21pt after the 0.685 card scale.
         lockIcon.frame = CGRect(
-            x: bounds.width - 40, y: 12, width: 28, height: 28)
+            x: bounds.width - 81, y: 43, width: 38, height: 38)
         // Header lives inside the scaled card. Metrics use the
         // nominal scale so scrolling never relayouts it.
         let k: CGFloat = 1 / 0.685
