@@ -517,8 +517,17 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                 card.isHidden = p < -3 || p > 2
                 guard !card.isHidden else { continue }
                 let scale = 0.685 + 0.0105 * p
-                let centerX = (113 + 88 * exp(1.0155 * p))
+                let baseX = (113 + 88 * exp(1.0155 * p))
                     * w / 402
+                // Right-hand cards yield further right by
+                // one third of their currently exposed
+                // width (p = 1: ~186pt exposed, +62pt), so
+                // the focus card stays readable. Smoothstep
+                // keeps p = 0 anchored and the curve smooth.
+                let exposed = max(0, w - (baseX - w * scale / 2))
+                let t = min(max(p, 0), 1)
+                let centerX = baseX + exposed / 3
+                    * t * t * (3 - 2 * t)
                 // Cards live in scroll content coordinates;
                 // adding the offset pins them to the screen
                 // positions the formula describes.
