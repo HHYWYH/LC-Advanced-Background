@@ -90,6 +90,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     private var manager: NSObject?
     private weak var rootViewController: UIViewController?
     private var scrollView: UIScrollView?
+    private var bottomButtonCount = 1
     private var headerIcon: UIImageView?
     private var headerLabel: UILabel?
     private var cards: [SwitcherCardView] = []
@@ -368,14 +369,19 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
 
         // Bottom actions: three independent liquid-glass buttons
         // (minimize / clear / collapse), thumb reach.
+        // Flat mode keeps only the clear button; minimize
+        // is the blank-area tap and settings is reached
+        // from the strip long-press / stack swipe-down.
+        // ("chevron.down", L10n.minimize, .systemBlue,
+        //  #selector(minimizeAllTapped)),
+        // ("gearshape", L10n.settings,
+        //  UIColor(white: 0.92, alpha: 1),
+        //  #selector(settingsTapped)),
         let actions: [(String, String, UIColor, Selector)] = [
-            ("chevron.down", L10n.minimize, .systemBlue,
-             #selector(minimizeAllTapped)),
             ("trash", L10n.clear, .systemRed,
              #selector(clearAllTapped)),
-            ("gearshape", L10n.settings, UIColor(white: 0.92, alpha: 1),
-             #selector(settingsTapped)),
         ]
+        bottomButtonCount = actions.count
         for (index, action) in actions.enumerated() {
             let button = UIButton(type: .system)
             button.tag = 200 + index
@@ -498,8 +504,10 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
 
         let buttonWidth: CGFloat = 88
         let gap: CGFloat = 14
-        let totalWidth = buttonWidth * 3 + gap * 2
-        for index in 0..<3 {
+        let count = max(bottomButtonCount, 1)
+        let totalWidth = buttonWidth * CGFloat(count)
+            + gap * CGFloat(count - 1)
+        for index in 0..<count {
             let x = (bounds.width - totalWidth) / 2
                 + CGFloat(index) * (buttonWidth + gap)
             let btn = root.viewWithTag(200 + index)

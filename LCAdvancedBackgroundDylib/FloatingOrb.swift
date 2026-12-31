@@ -439,6 +439,9 @@ final class FloatingOrb: NSObject {
         bg.backgroundColor = UIColor.black.withAlphaComponent(0.2)
         vc.view.addSubview(bg)
 
+        // Assigned once the card/group exist below; the
+        // auto-hide section calls it when expanding.
+        var relayoutPanel: () -> Void = {}
         let stack = UIStackView()
         stack.axis = .vertical
         stack.spacing = 6
@@ -575,8 +578,9 @@ final class FloatingOrb: NSObject {
         wheelItem.alignment = .center
         presetRow.addArrangedSubview(wheelItem)
         stack.addArrangedSubview(presetRow)
-        let entrySeg = GlassSegmentedControl(
+        let entrySeg = GlassTabSwitch(
             items: [L10n.entryStrip, L10n.entryGesture],
+            icons: ["sidebar.right", "hand.draw"],
             selected: EntryMode.current.rawValue)
         entrySeg.onChange = { [weak self] index in
             guard let self else { return }
@@ -588,8 +592,10 @@ final class FloatingOrb: NSObject {
             }
             self.refresh()
         }
-        let styleSeg = GlassSegmentedControl(
+        let styleSeg = GlassTabSwitch(
             items: [L10n.cardStandard, L10n.cardStack],
+            icons: ["rectangle.grid.1x2",
+                    "square.stack.3d.up"],
             selected: CardStyle.current.rawValue)
         styleSeg.onChange = { index in
             CardStyle.current = CardStyle(
@@ -606,6 +612,9 @@ final class FloatingOrb: NSObject {
         controls.spacing = 8
         controls.distribution = .fillEqually
         stack.setCustomSpacing(8, after: presetRow)
+        // Auto-hide settings at the bottom of the box.
+        stack.addArrangedSubview(makeAutoHideSection(
+            relayout: { relayoutPanel() }))
         let logLabel = UILabel()
         logLabel.font = .monospacedSystemFont(
             ofSize: 10, weight: .regular)
@@ -616,158 +625,64 @@ final class FloatingOrb: NSObject {
         stack.addArrangedSubview(logLabel)
 
         let card = Self.makeGlass(radius: 24)
-        let size = vc.view.bounds.size
-        let fit = stack.systemLayoutSizeFitting(
-            CGSize(width: 240,
-                   height: UIView.layoutFittingCompressedSize.height),
-            withHorizontalFittingPriority: .required,
-            verticalFittingPriority: .fittingSizeLevel)
-        // Card height adapts to its content; the external
-        // switches (36 + 8 + 36) hang below it. The group
-        // keeps card and switches centered together.
-        let cardHeight = fit.height + 28
-        let controlsHeight: CGFloat = 80
-        let gap: CGFloat = 12
-        let totalHeight = cardHeight + gap + controlsHeight
-        let group = UIView(frame: CGRect(
-            x: (size.width - 280) / 2,
-            y: max(20, (size.height - totalHeight) / 2),
-            width: 280, height: totalHeight))
+        let group = UIView()
         group.autoresizingMask = UIView.AutoresizingMask([
             .flexibleTopMargin, .flexibleBottomMargin,
             .flexibleLeftMargin, .flexibleRightMargin,
         ])
-        card.frame = CGRect(
-            x: 0, y: 0, width: 280, height: cardHeight)
-        stack.frame = card.bounds.insetBy(dx: 20, dy: 14)
         card.contentView.addSubview(stack)
-        controls.frame = CGRect(
-            x: 0, y: cardHeight + gap,
-            width: 280, height: controlsHeight)
         group.addSubview(card)
         group.addSubview(controls)
         vc.view.addSubview(group)
+        // Card height adapts to its content (auto-hide
+        // expansion included); the external tab switches
+        // (44 + 8 + 44) hang below it. The group keeps
+        // card and switches centered together.
+        relayoutPanel = { [weak vc, weak group, weak card,
+                           weak stack, weak controls] in
+            guard let vc, let group, let card, let stack,
+                  let controls else { return }
+            let size = vc.view.bounds.size
+            let fit = stack.systemLayoutSizeFitting(
+                CGSize(width: 240,
+                       height: UIView.layoutFittingCompressedSize.height),
+                withHorizontalFittingPriority: .required,
+                verticalFittingPriority: .fittingSizeLevel)
+            let controlsHeight: CGFloat = 96
+            let gap: CGFloat = 12
+            let maxCardHeight = max(
+                160, size.height - 40 - gap - controlsHeight)
+            let cardHeight = min(maxCardHeight, fit.height + 28)
+            let totalHeight = cardHeight + gap + controlsHeight
+            group.frame = CGRect(
+                x: (size.width - 280) / 2,
+                y: max(20, (size.height - totalHeight) / 2),
+                width: 280, height: totalHeight)
+            card.frame = CGRect(
+                x: 0, y: 0, width: 280, height: cardHeight)
+            stack.frame = card.bounds.insetBy(dx: 20, dy: 14)
+            controls.frame = CGRect(
+                x: 0, y: cardHeight + gap,
+                width: 280, height: controlsHeight)
+        }
+        relayoutPanel()
 
         panelWindow.rootViewController = vc
         panelWindow.isHidden = false
         panel = panelWindow
     }
 
-    func showSettingsPanel() {
-        guard let scene = UIApplication.shared.connectedScenes
-            .compactMap({ $0 as? UIWindowScene }).first
-        else { return }
-        closePanel()
-        let panelWindow = UIWindow(windowScene: scene)
-        panelWindow.windowLevel = UIWindow.Level(
-            rawValue: UIWindow.Level.alert.rawValue + 2)
-        let vc = UIViewController()
-        let bg = UIButton(
-            frame: vc.view.bounds,
-            primaryAction: UIAction { [weak self] _ in
-                self?.closePanel()
-            })
-        bg.autoresizingMask = UIView.AutoresizingMask([.flexibleWidth, .flexibleHeight])
-        bg.backgroundColor = UIColor.black.withAlphaComponent(0.2)
-        vc.view.addSubview(bg)
 
-        let card = Self.makeGlass(radius: 24)
-        // Group centers the glass card plus the external
-        // switch stack below it as one unit.
-        let group = UIView()
-        group.autoresizingMask = UIView.AutoresizingMask([
-            .flexibleTopMargin, .flexibleBottomMargin,
-            .flexibleLeftMargin, .flexibleRightMargin,
-        ])
-        vc.view.addSubview(group)
-        // Provisional frame so the scroll/stack widths are
-        // valid before the first relayout() sizes the card.
-        card.frame = CGRect(x: 0, y: 0, width: 320, height: 200)
-        group.addSubview(card)
-
-        let scroll = UIScrollView(
-            frame: card.bounds.insetBy(dx: 20, dy: 14))
-        scroll.autoresizingMask = UIView.AutoresizingMask([.flexibleWidth, .flexibleHeight])
-        card.contentView.addSubview(scroll)
-
-        let stack = UIStackView()
-        stack.axis = .vertical
-        stack.spacing = 10
-        stack.frame = CGRect(
-            x: 0, y: 0, width: scroll.bounds.width, height: 10)
-        scroll.addSubview(stack)
-
-        // Both switches live below and outside the glass
-        // card (added to the group, not the card stack):
-        // nested inside glass, iOS renders the native
-        // segmented control as flat grey, not liquid glass.
-        let entrySeg = GlassSegmentedControl(
-            items: [L10n.entryStrip, L10n.entryGesture],
-            selected: EntryMode.current.rawValue)
-        let styleSeg = GlassSegmentedControl(
-            items: [L10n.cardStandard, L10n.cardStack],
-            selected: CardStyle.current.rawValue)
-        styleSeg.onChange = { index in
-            CardStyle.current = CardStyle(
-                rawValue: index) ?? .standard
-            CardSwitcher.shared.applyCardStyle()
-        }
-
-        let controls = UIStackView(
-            arrangedSubviews: [entrySeg, styleSeg])
-        controls.axis = .vertical
-        controls.spacing = 8
-        controls.distribution = .fillEqually
-        group.addSubview(controls)
-
-        let relayout = { [weak vc, weak group, weak card,
-                          weak controls, weak scroll,
-                          weak stack] in
-            guard let vc, let group, let card, let controls,
-                  let scroll, let stack
-            else { return }
-            let s = vc.view.bounds.size
-            let fit = stack.systemLayoutSizeFitting(
-                CGSize(width: scroll.bounds.width,
-                       height: UIView.layoutFittingCompressedSize.height),
-                withHorizontalFittingPriority: .required,
-                verticalFittingPriority: .fittingSizeLevel)
-            stack.frame.size.height = fit.height
-            scroll.contentSize = fit
-            // Card height adapts to the visible content
-            // (no unified height across entry modes); it
-            // only clamps when the screen is too short, in
-            // which case the card content scrolls. The
-            // external switches hang below the card.
-            let controlsHeight: CGFloat = 80
-            let gap: CGFloat = 12
-            let maxCardHeight = max(
-                120, s.height - 40 - gap - controlsHeight)
-            let h = min(maxCardHeight, fit.height + 28)
-            let totalHeight = h + gap + controlsHeight
-            group.frame = CGRect(
-                x: (s.width - 320) / 2,
-                y: max(20, (s.height - totalHeight) / 2),
-                width: 320, height: totalHeight)
-            card.frame = CGRect(
-                x: 0, y: 0, width: 320, height: h)
-            scroll.frame = card.bounds.insetBy(dx: 20, dy: 14)
-            controls.frame = CGRect(
-                x: 0, y: h + gap,
-                width: 320, height: controlsHeight)
-        }
-
-        // Only the current mode's section is visible; an
-        // entry-mode switch rebuilds the whole panel.
-        let stripSection = UIStackView()
-        stripSection.axis = .vertical
-        stripSection.spacing = 10
-        let gestureSection = UIStackView()
-        gestureSection.axis = .vertical
-        gestureSection.spacing = 10
-        stack.addArrangedSubview(stripSection)
-        stack.addArrangedSubview(gestureSection)
-        do {
+    /// Auto-hide strip settings (switch + expandable
+    /// delay/touch-area sliders), shared by the gear
+    /// settings panel and the long-press strip panel.
+    /// `relayout` resizes the host panel when the
+    /// sub-items expand/collapse.
+    private func makeAutoHideSection(
+        relayout: @escaping () -> Void) -> UIStackView {
+        let section = UIStackView()
+        section.axis = .vertical
+        section.spacing = 10
             // 纯细条：自动隐藏展开式设置（不显示自动调节）
             let hideRow = UIStackView()
             hideRow.axis = .horizontal
@@ -791,7 +706,7 @@ final class FloatingOrb: NSObject {
             hideSwitch.setContentCompressionResistancePriority(
                 .required, for: .horizontal)
             hideRow.addArrangedSubview(hideSwitch)
-            stripSection.addArrangedSubview(hideRow)
+            section.addArrangedSubview(hideRow)
 
             let hideSubStack = UIStackView()
             hideSubStack.axis = .vertical
@@ -857,7 +772,7 @@ final class FloatingOrb: NSObject {
                 hideSubStack.addArrangedSubview(label)
                 hideSubStack.addArrangedSubview(slider)
             }
-            stripSection.addArrangedSubview(hideSubStack)
+            section.addArrangedSubview(hideSubStack)
 
             hideSwitch.addAction(UIAction {
                 [weak self, weak hideSwitch, weak hideSubStack] _ in
@@ -874,7 +789,128 @@ final class FloatingOrb: NSObject {
                     relayout()
                 }
             }, for: .valueChanged)
+        return section
+    }
+
+    func showSettingsPanel() {
+        guard let scene = UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene }).first
+        else { return }
+        closePanel()
+        let panelWindow = UIWindow(windowScene: scene)
+        panelWindow.windowLevel = UIWindow.Level(
+            rawValue: UIWindow.Level.alert.rawValue + 2)
+        let vc = UIViewController()
+        let bg = UIButton(
+            frame: vc.view.bounds,
+            primaryAction: UIAction { [weak self] _ in
+                self?.closePanel()
+            })
+        bg.autoresizingMask = UIView.AutoresizingMask([.flexibleWidth, .flexibleHeight])
+        bg.backgroundColor = UIColor.black.withAlphaComponent(0.2)
+        vc.view.addSubview(bg)
+
+        let card = Self.makeGlass(radius: 24)
+        // Group centers the glass card plus the external
+        // switch stack below it as one unit.
+        let group = UIView()
+        group.autoresizingMask = UIView.AutoresizingMask([
+            .flexibleTopMargin, .flexibleBottomMargin,
+            .flexibleLeftMargin, .flexibleRightMargin,
+        ])
+        vc.view.addSubview(group)
+        // Provisional frame so the scroll/stack widths are
+        // valid before the first relayout() sizes the card.
+        card.frame = CGRect(x: 0, y: 0, width: 320, height: 200)
+        group.addSubview(card)
+
+        let scroll = UIScrollView(
+            frame: card.bounds.insetBy(dx: 20, dy: 14))
+        scroll.autoresizingMask = UIView.AutoresizingMask([.flexibleWidth, .flexibleHeight])
+        card.contentView.addSubview(scroll)
+
+        let stack = UIStackView()
+        stack.axis = .vertical
+        stack.spacing = 10
+        stack.frame = CGRect(
+            x: 0, y: 0, width: scroll.bounds.width, height: 10)
+        scroll.addSubview(stack)
+
+        // Both switches live below and outside the glass
+        // card (added to the group, not the card stack):
+        // nested inside glass, iOS renders the native
+        // segmented control as flat grey, not liquid glass.
+        let entrySeg = GlassTabSwitch(
+            items: [L10n.entryStrip, L10n.entryGesture],
+            icons: ["sidebar.right", "hand.draw"],
+            selected: EntryMode.current.rawValue)
+        let styleSeg = GlassTabSwitch(
+            items: [L10n.cardStandard, L10n.cardStack],
+            icons: ["rectangle.grid.1x2",
+                    "square.stack.3d.up"],
+            selected: CardStyle.current.rawValue)
+        styleSeg.onChange = { index in
+            CardStyle.current = CardStyle(
+                rawValue: index) ?? .standard
+            CardSwitcher.shared.applyCardStyle()
         }
+
+        let controls = UIStackView(
+            arrangedSubviews: [entrySeg, styleSeg])
+        controls.axis = .vertical
+        controls.spacing = 8
+        controls.distribution = .fillEqually
+        group.addSubview(controls)
+
+        let relayout = { [weak vc, weak group, weak card,
+                          weak controls, weak scroll,
+                          weak stack] in
+            guard let vc, let group, let card, let controls,
+                  let scroll, let stack
+            else { return }
+            let s = vc.view.bounds.size
+            let fit = stack.systemLayoutSizeFitting(
+                CGSize(width: scroll.bounds.width,
+                       height: UIView.layoutFittingCompressedSize.height),
+                withHorizontalFittingPriority: .required,
+                verticalFittingPriority: .fittingSizeLevel)
+            stack.frame.size.height = fit.height
+            scroll.contentSize = fit
+            // Card height adapts to the visible content
+            // (no unified height across entry modes); it
+            // only clamps when the screen is too short, in
+            // which case the card content scrolls. The
+            // external switches hang below the card.
+            let controlsHeight: CGFloat = 96
+            let gap: CGFloat = 12
+            let maxCardHeight = max(
+                120, s.height - 40 - gap - controlsHeight)
+            let h = min(maxCardHeight, fit.height + 28)
+            let totalHeight = h + gap + controlsHeight
+            group.frame = CGRect(
+                x: (s.width - 320) / 2,
+                y: max(20, (s.height - totalHeight) / 2),
+                width: 320, height: totalHeight)
+            card.frame = CGRect(
+                x: 0, y: 0, width: 320, height: h)
+            scroll.frame = card.bounds.insetBy(dx: 20, dy: 14)
+            controls.frame = CGRect(
+                x: 0, y: h + gap,
+                width: 320, height: controlsHeight)
+        }
+
+        // Only the current mode's section is visible; an
+        // entry-mode switch rebuilds the whole panel.
+        let stripSection = UIStackView()
+        stripSection.axis = .vertical
+        stripSection.spacing = 10
+        let gestureSection = UIStackView()
+        gestureSection.axis = .vertical
+        gestureSection.spacing = 10
+        stack.addArrangedSubview(stripSection)
+        stack.addArrangedSubview(gestureSection)
+        stripSection.addArrangedSubview(
+            makeAutoHideSection(relayout: relayout))
         do {
             // 纯手势（极简）：屏蔽细条设置，仅留切回细条 + 自动调节（关闭时恢复默认）
             let tuneRow = UIStackView()
@@ -1027,56 +1063,63 @@ final class FloatingOrb: NSObject {
 }
 
 
-/// Two-choice switch backed by the native
-/// UISegmentedControl so iOS 26+ renders its real
-/// liquid-glass track, draggable lens thumb and
-/// automatic contrast. Do not set backgroundColor or
-/// selectedSegmentTintColor: overriding either drops
-/// the control out of the native glass pipeline.
-final class GlassSegmentedControl: UISegmentedControl {
+/// Two-choice switch backed by a real UITabBar: on
+/// iOS 26+ the tab bar is the control the system gives
+/// the floating liquid-glass pill (refraction, lens
+/// thumb), which UISegmentedControl does not get.
+/// Two switches cannot share one tab bar (one selection
+/// per bar), so the pair stays as two stacked bars,
+/// each its own glass pill, sized close to the old
+/// segmented rows (44pt vs 36pt).
+final class GlassTabSwitch: UIView, UITabBarDelegate {
     var onChange: ((Int) -> Void)?
+    private let tabBar = UITabBar()
+    private(set) var selectedIndex: Int
 
-    var selectedIndex: Int {
-        get { selectedSegmentIndex }
-        set { selectedSegmentIndex = newValue }
-    }
-
-    init(items: [String], selected: Int) {
-        // super.init(frame:) + insertSegment instead of
-        // super.init(items:), avoiding UIKit calling back
-        // into init(frame:) during subclass init.
+    init(items: [String], icons: [String], selected: Int) {
+        selectedIndex = min(max(selected, 0),
+                            max(items.count - 1, 0))
         super.init(frame: .zero)
-        for (index, title) in items.enumerated() {
-            insertSegment(withTitle: title, at: index,
-                          animated: false)
+        tabBar.delegate = self
+        tabBar.items = items.enumerated().map { index, title in
+            UITabBarItem(
+                title: title,
+                image: UIImage(systemName: icons[index]),
+                tag: index)
         }
         if !items.isEmpty {
-            selectedSegmentIndex = min(
-                max(selected, 0), items.count - 1)
+            tabBar.selectedItem = tabBar.items?[selectedIndex]
         }
-        // Font only; background, thumb and title colors
-        // stay native for the liquid-glass rendering.
-        setTitleTextAttributes(
-            [.font: UIFont.systemFont(
-                ofSize: 14, weight: .regular)],
-            for: .normal)
-        setTitleTextAttributes(
-            [.font: UIFont.systemFont(
-                ofSize: 14, weight: .semibold)],
-            for: .selected)
-        addTarget(self, action: #selector(valueChanged),
-                  for: .valueChanged)
+        // Leave the bar appearance fully native so the
+        // system liquid-glass pill renders; only the
+        // selected tint follows the label color.
+        tabBar.tintColor = .label
+        tabBar.unselectedItemTintColor = .secondaryLabel
+        addSubview(tabBar)
+        tabBar.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            tabBar.leadingAnchor.constraint(
+                equalTo: leadingAnchor),
+            tabBar.trailingAnchor.constraint(
+                equalTo: trailingAnchor),
+            tabBar.topAnchor.constraint(equalTo: topAnchor),
+            tabBar.bottomAnchor.constraint(
+                equalTo: bottomAnchor),
+        ])
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
     override var intrinsicContentSize: CGSize {
-        CGSize(width: UIView.noIntrinsicMetric, height: 36)
+        CGSize(width: UIView.noIntrinsicMetric, height: 44)
     }
 
-    @objc private func valueChanged() {
-        onChange?(selectedSegmentIndex)
+    func tabBar(_ tabBar: UITabBar,
+                didSelect item: UITabBarItem) {
+        guard item.tag != selectedIndex else { return }
+        selectedIndex = item.tag
+        onChange?(item.tag)
     }
 }
 
