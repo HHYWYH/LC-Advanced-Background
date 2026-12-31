@@ -203,7 +203,7 @@ enum ThumbnailStore {
 
     static func save(_ image: UIImage, uuid: String,
                      info: String) {
-        guard let data = image.jpegData(compressionQuality: 0.85)
+        guard let data = image.jpegData(compressionQuality: 0.9)
         else { return }
         var targets = [ThumbnailStore.directory()]
             .compactMap { $0 }
@@ -358,15 +358,15 @@ final class ThumbnailCapture: NSObject {
         guard coversScreen || phoneRatio else { return }
         lastCaptureAt = Date()
 
-        // Deterministic pixel size: thumbnails came out
-        // 360x783 and blurred in cards even with renderer
-        // scale raised, so build a 1080px-wide renderer at
-        // scale 1 and scale the drawing context ourselves.
-        // The output pixel count no longer depends on what
-        // scale the guest screen reports.
-        let factor = 1080 / window.bounds.width
+        // Native pixel size: the stack focus card is
+        // 275.4pt wide (~826px @3x) showing a full-screen
+        // capture, so capture at the screen's own scale
+        // (402x874 -> 1206x2622) instead of the old fixed
+        // 1080px width. Clamp the factor so a guest
+        // reporting a bogus scale cannot blow up memory.
+        let factor = min(max(window.screen.scale, 2), 3.5)
         let pixelSize = CGSize(
-            width: 1080,
+            width: (window.bounds.width * factor).rounded(),
             height: (window.bounds.height * factor).rounded())
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
