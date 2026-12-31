@@ -266,6 +266,51 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                     })
             }
         }
+        // Stack entry from a full-screen app: one active
+        // yield to the right after the entrance, revealing
+        // the previous card, then spring back to the focus
+        // page (native switcher hint). Skipped when there
+        // is no previous card or no full-screen front app.
+        if CardStyle.current == .iosStack,
+           !UIAccessibility.isReduceMotionEnabled,
+           cards.count > 1 {
+            let focus = frontEntryIndex()
+            let hasFront = entries.indices.contains(focus)
+                && (entries[focus].view.map {
+                    !$0.isHidden && Self.isMaximized($0)
+                } ?? false)
+            if focus > 0, hasFront {
+                DispatchQueue.main.asyncAfter(
+                    deadline: .now() + 0.5) { [weak self] in
+                    guard let self, self.isOpen,
+                          self.snapLink == nil,
+                          focus < self.cards.count,
+                          let scrollView = self.scrollView
+                    else { return }
+                    let stride = self.pageStride
+                    let yielded = (CGFloat(focus) - 0.16)
+                        * stride
+                    guard abs(scrollView.contentOffset.x
+                        - CGFloat(focus) * stride) < 2
+                    else { return }
+                    self.snap(to: yielded, velocity: 0)
+                    DispatchQueue.main.asyncAfter(
+                        deadline: .now() + 0.55) { [weak self] in
+                        guard let self, self.isOpen,
+                              self.snapLink == nil,
+                              focus < self.cards.count,
+                              let scrollView = self.scrollView,
+                              abs(scrollView.contentOffset.x
+                                  - yielded) < 2
+                        else { return }
+                        self.snap(
+                            to: CGFloat(focus)
+                                * self.pageStride,
+                            velocity: 0)
+                    }
+                }
+            }
+        }
     }
 
     func dismiss(animated: Bool = true) {
@@ -519,14 +564,17 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                 let scale = 0.685 + 0.0105 * p
                 let baseX = (113 + 88 * exp(1.0155 * p))
                     * w / 402
-                // Right-hand cards yield further right by
-                // one third of their currently exposed
-                // width (p = 1: ~186pt exposed, +62pt), so
-                // the focus card stays readable. Smoothstep
-                // keeps p = 0 anchored and the curve smooth.
+                // Right-hand cards yield further right:
+                // first by one third of their exposed
+                // width, then by one quarter of what is
+                // still exposed (p = 1: ~186pt exposed,
+                // +62pt then +31pt = +93pt, leaving ~93pt
+                // showing), so the focus card stays
+                // readable. Smoothstep keeps p = 0
+                // anchored and the curve smooth.
                 let exposed = max(0, w - (baseX - w * scale / 2))
                 let t = min(max(p, 0), 1)
-                let centerX = baseX + exposed / 3
+                let centerX = baseX + exposed / 2
                     * t * t * (3 - 2 * t)
                 // Cards live in scroll content coordinates;
                 // adding the offset pins them to the screen
@@ -1333,12 +1381,93 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     }
 
     private func close(_ entry: RunningAppEntry) {
+        // Stack close: the neighbour slides into the
+        // vacated focus spot with a spring (native
+        // refill). Capture every surviving card's screen
+        // position first; rebuildCards recreates the card
+        // views, so continuity is restored by hand below.
+        let isStack = CardStyle.current == .iosStack
+        let stride = pageStride
+        let oldOffsetX = scrollView?.contentOffset.x ?? 0
+        let focusIndex = cards.isEmpty ? 0 : max(0, min(
+            cards.count - 1,
+            Int((oldOffsetX / max(stride, 1)).rounded())))
+        let closedIndex = entries.firstIndex {
+            $0.uuid == entry.uuid
+        } ?? focusIndex
+        var oldVisual: [String: (centerX: CGFloat,
+                                 centerY: CGFloat,
+                                 transform: CGAffineTransform,
+                                 alpha: CGFloat)] = [:]
+        if isStack {
+            for card in cards
+            where card.entryUUID != entry.uuid
+                && !card.isHidden {
+                oldVisual[card.entryUUID] = (
+                    card.center.x - oldOffsetX,
+                    card.center.y, card.transform, card.alpha)
+            }
+        }
         terminate(entry)
         RunningApps.shared.unregister(uuid: entry.uuid)
         if RunningApps.shared.liveEntries().isEmpty {
             dismiss()
+            return
+        }
+        rebuildCards()
+        guard isStack, let scrollView, !cards.isEmpty
+        else { return }
+        // Refill target: closing the focused card takes
+        // the left neighbour, except when two cards remain
+        // (right neighbour) or one remains (centred,
+        // p = 0). Closing a side card keeps focus on the
+        // same app.
+        let remaining = cards.count
+        let target: Int
+        if remaining == 1 {
+            target = 0
+        } else if closedIndex != focusIndex {
+            target = max(0, min(remaining - 1,
+                focusIndex - (closedIndex < focusIndex
+                    ? 1 : 0)))
+        } else if remaining == 2 {
+            target = min(closedIndex, remaining - 1)
         } else {
-            rebuildCards()
+            target = max(closedIndex - 1, 0)
+        }
+        stopSnap()
+        scrollView.contentOffset = CGPoint(
+            x: CGFloat(target) * stride, y: 0)
+        updateScrollEffects()
+        // Start each surviving card where it was on screen,
+        // then spring to the refilled layout. Cards that
+        // were off-screen fade in at their target.
+        var targets: [(card: SwitcherCardView,
+                       center: CGPoint,
+                       transform: CGAffineTransform)] = []
+        for card in cards where !card.isHidden {
+            targets.append((card, card.center, card.transform))
+            if let old = oldVisual[card.entryUUID] {
+                card.center = CGPoint(
+                    x: old.centerX + scrollView.contentOffset.x,
+                    y: old.centerY)
+                card.transform = old.transform
+                card.alpha = old.alpha
+            } else {
+                card.alpha = 0
+            }
+        }
+        UIView.animate(
+            withDuration: 0.45, delay: 0,
+            usingSpringWithDamping: 0.86,
+            initialSpringVelocity: 0,
+            options: [.allowUserInteraction,
+                      .beginFromCurrentState]) {
+            for item in targets {
+                item.card.center = item.center
+                item.card.transform = item.transform
+                item.card.alpha = 1
+            }
         }
     }
 

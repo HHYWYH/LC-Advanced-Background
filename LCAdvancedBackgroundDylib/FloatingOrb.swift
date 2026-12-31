@@ -680,14 +680,6 @@ final class FloatingOrb: NSObject {
         let entrySeg = GlassSegmentedControl(
             items: [L10n.entryStrip, L10n.entryGesture],
             selected: EntryMode.current.rawValue)
-        entrySeg.onChange = { [weak self] index in
-            guard let self else { return }
-            EntryMode.current = EntryMode(
-                rawValue: index) ?? .strip
-            SwipeUpTest.refresh(force: true)
-            self.refresh()
-            self.showSettingsPanel()
-        }
         let styleSeg = GlassSegmentedControl(
             items: [L10n.cardStandard, L10n.cardStack],
             selected: CardStyle.current.rawValue)
@@ -716,7 +708,18 @@ final class FloatingOrb: NSObject {
                 width: 320, height: h)
         }
 
-        if EntryMode.current == .strip {
+        // Both mode sections are built once and toggled in
+        // place; rebuilding the whole panel window on an
+        // entry-mode switch made the settings card flash.
+        let stripSection = UIStackView()
+        stripSection.axis = .vertical
+        stripSection.spacing = 10
+        let gestureSection = UIStackView()
+        gestureSection.axis = .vertical
+        gestureSection.spacing = 10
+        stack.addArrangedSubview(stripSection)
+        stack.addArrangedSubview(gestureSection)
+        do {
             // 纯细条：自动隐藏展开式设置（不显示自动调节）
             let hideRow = UIStackView()
             hideRow.axis = .horizontal
@@ -740,7 +743,7 @@ final class FloatingOrb: NSObject {
             hideSwitch.setContentCompressionResistancePriority(
                 .required, for: .horizontal)
             hideRow.addArrangedSubview(hideSwitch)
-            stack.addArrangedSubview(hideRow)
+            stripSection.addArrangedSubview(hideRow)
 
             let hideSubStack = UIStackView()
             hideSubStack.axis = .vertical
@@ -806,7 +809,7 @@ final class FloatingOrb: NSObject {
                 hideSubStack.addArrangedSubview(label)
                 hideSubStack.addArrangedSubview(slider)
             }
-            stack.addArrangedSubview(hideSubStack)
+            stripSection.addArrangedSubview(hideSubStack)
 
             hideSwitch.addAction(UIAction {
                 [weak self, weak hideSwitch, weak hideSubStack] _ in
@@ -823,7 +826,8 @@ final class FloatingOrb: NSObject {
                     relayout()
                 }
             }, for: .valueChanged)
-        } else {
+        }
+        do {
             // 纯手势（极简）：屏蔽细条设置，仅留切回细条 + 自动调节（关闭时恢复默认）
             let tuneRow = UIStackView()
             tuneRow.axis = .horizontal
@@ -858,10 +862,38 @@ final class FloatingOrb: NSObject {
                 }
             }, for: .valueChanged)
             tuneRow.addArrangedSubview(tuneSwitch)
-            stack.addArrangedSubview(tuneRow)
+            gestureSection.addArrangedSubview(tuneRow)
 
         }
 
+        stripSection.isHidden = EntryMode.current != .strip
+        gestureSection.isHidden =
+            EntryMode.current != .gesture
+        entrySeg.onChange = { [weak self, weak stripSection,
+                               weak gestureSection,
+                               weak stack] index in
+            guard let self, let stripSection,
+                  let gestureSection else { return }
+            EntryMode.current = EntryMode(
+                rawValue: index) ?? .strip
+            SwipeUpTest.refresh(force: true)
+            self.refresh()
+            // In-place section swap with the panel height
+            // animated; no window rebuild, no flash.
+            UIView.animate(
+                withDuration: 0.35, delay: 0,
+                usingSpringWithDamping: 0.88,
+                initialSpringVelocity: 0,
+                options: [.allowUserInteraction,
+                          .beginFromCurrentState]) {
+                stripSection.isHidden =
+                    EntryMode.current != .strip
+                gestureSection.isHidden =
+                    EntryMode.current != .gesture
+                relayout()
+                stack?.layoutIfNeeded()
+            }
+        }
         stack.addArrangedSubview(entrySeg)
         stack.addArrangedSubview(styleSeg)
         relayout()
@@ -970,8 +1002,8 @@ final class GlassSegmentedControl: UIView {
     var onChange: ((Int) -> Void)?
     private(set) var selectedIndex: Int
     private let items: [String]
-    private let track = FloatingOrb.makeGlass(radius: 18)
-    private let thumb = UIView()
+    private let track = UIView()
+    private let thumb: UIVisualEffectView
     private var labels: [UILabel] = []
     private var dragging = false
     private var dragStartX: CGFloat = 0
@@ -979,23 +1011,42 @@ final class GlassSegmentedControl: UIView {
     init(items: [String], selected: Int) {
         self.items = items
         selectedIndex = selected
+        // The thumb is a real interactive UIGlassEffect
+        // (same material as the system tab-bar pill), not
+        // a translucent white fill: it refracts and
+        // highlights over whatever is behind the panel.
+        // The track stays a plain subtle well so the two
+        // glass layers do not cancel each other out.
+        if #available(iOS 26.0, *) {
+            let effect = UIGlassEffect(style: .regular)
+            effect.isInteractive = true
+            thumb = UIVisualEffectView(effect: effect)
+            thumb.cornerConfiguration = .corners(
+                radius: .fixed(15))
+        } else {
+            thumb = UIVisualEffectView(effect: UIBlurEffect(
+                style: .systemUltraThinMaterial))
+            thumb.layer.cornerRadius = 15
+            thumb.layer.cornerCurve = .continuous
+            thumb.clipsToBounds = true
+        }
         super.init(frame: .zero)
         track.isUserInteractionEnabled = false
-        track.contentView.backgroundColor =
-            UIColor.white.withAlphaComponent(0.10)
+        track.backgroundColor =
+            UIColor.white.withAlphaComponent(0.08)
+        track.layer.cornerRadius = 18
+        track.layer.cornerCurve = .continuous
+        track.layer.borderWidth = 0.5
+        track.layer.borderColor =
+            UIColor.white.withAlphaComponent(0.14).cgColor
         addSubview(track)
-        thumb.backgroundColor =
-            UIColor.white.withAlphaComponent(0.30)
-        thumb.layer.cornerRadius = 16
-        thumb.layer.cornerCurve = .continuous
-        thumb.layer.borderWidth = 0.5
-        thumb.layer.borderColor =
-            UIColor.white.withAlphaComponent(0.45).cgColor
+        thumb.isUserInteractionEnabled = false
+        thumb.contentView.backgroundColor =
+            UIColor.white.withAlphaComponent(0.06)
         thumb.layer.shadowColor = UIColor.black.cgColor
         thumb.layer.shadowOpacity = 0.25
         thumb.layer.shadowRadius = 6
         thumb.layer.shadowOffset = CGSize(width: 0, height: 2)
-        thumb.isUserInteractionEnabled = false
         addSubview(thumb)
         for title in items {
             let label = UILabel()
@@ -1064,7 +1115,6 @@ final class GlassSegmentedControl: UIView {
         let changed = clamped != selectedIndex
         selectedIndex = clamped
         refresh()
-        let target = thumbFrame(centerX: centerX(for: clamped))
         if animated {
             UIView.animate(
                 withDuration: 0.35, delay: 0,
@@ -1072,10 +1122,13 @@ final class GlassSegmentedControl: UIView {
                 initialSpringVelocity: 0,
                 options: [.allowUserInteraction,
                           .beginFromCurrentState]) {
-                self.thumb.frame = target
+                self.thumb.center = CGPoint(
+                    x: self.centerX(for: clamped),
+                    y: self.bounds.height / 2)
             }
         } else {
-            thumb.frame = target
+            thumb.frame = thumbFrame(
+                centerX: centerX(for: clamped))
         }
         if changed { onChange?(clamped) }
     }
@@ -1085,14 +1138,24 @@ final class GlassSegmentedControl: UIView {
         case .began:
             dragging = true
             dragStartX = thumb.center.x
+            UIView.animate(withDuration: 0.2) {
+                self.thumb.transform = CGAffineTransform(
+                    scaleX: 1.05, y: 1.12)
+            }
         case .changed:
             let x = min(max(
                 dragStartX + gesture.translation(in: self).x,
                 centerX(for: 0)),
                 centerX(for: items.count - 1))
-            thumb.frame = thumbFrame(centerX: x)
+            thumb.center.x = x
         case .ended, .cancelled, .failed:
             dragging = false
+            UIView.animate(
+                withDuration: 0.35, delay: 0,
+                usingSpringWithDamping: 0.7,
+                initialSpringVelocity: 0) {
+                self.thumb.transform = .identity
+            }
             let velocity = gesture.velocity(in: self).x
             let projected = thumb.center.x + velocity * 0.12
             let index = Int(
