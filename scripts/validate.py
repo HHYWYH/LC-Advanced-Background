@@ -53,10 +53,12 @@ for rel in ["LCAdvancedBackgroundDylib/AdvancedBackground.swift",
     text = (ROOT / rel).read_text(encoding="utf-8")
     text = re.sub(r'"(?:\\.|[^"\\])*"', '""', text)
     text = re.sub(r"//[^\n]*", "", text)
-    if text.count("{") != text.count("}"):
-        errors.append(
-            f"{rel} brace imbalance: "
-            f"{text.count('{')} open vs {text.count('}')} close")
+    for open_c, close_c in [("{", "}"), ("(", ")"), ("[", "]")]:
+        if text.count(open_c) != text.count(close_c):
+            errors.append(
+                f"{rel} {open_c}{close_c} imbalance: "
+                f"{text.count(open_c)} open vs "
+                f"{text.count(close_c)} close")
 
 bootstrap = (ROOT / "LCAdvancedBackgroundDylib/Bootstrap.m").read_text(encoding="utf-8")
 if "LCEdgeDockStart" not in bootstrap:

@@ -90,6 +90,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     private var headerIcon: UIImageView?
     private var headerLabel: UILabel?
     private var cards: [SwitcherCardView] = []
+    private var lastStride: CGFloat = 0
     private var entries: [RunningAppEntry] = []
 
     private override init() { super.init() }
@@ -367,7 +368,8 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             card.onPanEnded = { [weak self] in
                 self?.updateScrollEffects()
             }
-            card.isLocked = Self.locked.contains(entry.uuid)
+            card.isLocked = CardStyle.current == .standard
+                && Self.locked.contains(entry.uuid)
             card.onLock = { [weak card] in
                 if CardStyle.current == .iosStack {
                     FloatingOrb.shared.showSettingsPanel()
@@ -455,6 +457,20 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             btn?.frame = CGRect(
                 x: x, y: barY, width: buttonWidth, height: buttonHeight)
             btn?.isHidden = isStack
+        }
+        // Rotation while open: stride changed, keep the
+        // focused page and recompute stack transforms.
+        if lastStride > 0, abs(stride - lastStride) > 0.5,
+           !cards.isEmpty {
+            let page = max(0, min(cards.count - 1,
+                Int((scrollView.contentOffset.x
+                    / lastStride).rounded())))
+            lastStride = stride
+            scrollView.contentOffset = CGPoint(
+                x: CGFloat(page) * stride, y: 0)
+            updateScrollEffects()
+        } else {
+            lastStride = stride
         }
     }
 
