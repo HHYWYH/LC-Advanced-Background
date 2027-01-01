@@ -900,7 +900,7 @@ final class FloatingOrb: NSObject {
         let section = UIStackView()
         section.axis = .vertical
         section.spacing = 10
-            // 纯细条：自动隐藏展开式设置（不显示自动调节）
+            // 纯细条：自动隐藏展开式设置（不显示自动优化）
             let hideRow = UIStackView()
             hideRow.axis = .horizontal
             hideRow.alignment = .center
@@ -1185,7 +1185,7 @@ final class FloatingOrb: NSObject {
                 }
             }))
         do {
-            // 纯手势（极简）：屏蔽细条设置，仅留切回细条 + 自动调节（关闭时恢复默认）
+            // 纯手势（极简）：屏蔽细条设置，仅留切回细条 + 自动优化（关闭时恢复默认）
             let tuneRow = UIStackView()
             tuneRow.axis = .horizontal
             tuneRow.alignment = .center
@@ -1195,7 +1195,7 @@ final class FloatingOrb: NSObject {
             tuneRow.isLayoutMarginsRelativeArrangement = true
             let tuneLabel = UILabel()
             tuneLabel.text = L10n.isChinese
-                ? "自动调节" : "Auto-tune"
+                ? "自动优化" : "Auto-optimize"
             tuneLabel.font = .systemFont(ofSize: 14)
             tuneLabel.setContentHuggingPriority(
                 .defaultLow, for: .horizontal)

@@ -73,7 +73,16 @@ enum L10n {
 enum CardStyle: Int {
     case standard = 0, iosStack = 1
     static var current: CardStyle {
-        get { CardStyle(rawValue: UserDefaults.standard.integer(forKey: "LCAB.cardStyle")) ?? .standard }
+        get {
+            // Fresh install defaults to iOS stack; a stored
+            // choice (including flat) is kept.
+            guard UserDefaults.standard.object(
+                forKey: "LCAB.cardStyle") != nil else {
+                return .iosStack
+            }
+            return CardStyle(rawValue: UserDefaults.standard
+                .integer(forKey: "LCAB.cardStyle")) ?? .iosStack
+        }
         set {
             UserDefaults.standard.set(newValue.rawValue, forKey: "LCAB.cardStyle")
             // iOS stack hides lock icons; locked set is kept.
