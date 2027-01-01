@@ -17,10 +17,10 @@
 
 ## 功能
 
-- 打开多任务应用时官方侧栏和顶栏不出现，应用直接全屏；屏幕边缘一条透明液态玻璃细条（可拖动换边、记位置）。
-- 点细条打开 iOS 式卡片切换器：点卡片切换，上滑关闭，底部「收起 / 清理 / 返回」液态玻璃按钮，关闭无翻页动画。
-- 长按卡片切换为可拖动、可缩放的小窗，小窗常驻顶层，手动最小化才收起；标题栏左侧图标弹出官方菜单（含画中画），右侧三个独立液态玻璃按钮，颜色可跟随应用图标。
-- 长按细条调宽度、高度、透明度、圆角和形状预设；卡片缩略图为应用自身画面。
+- 打开多任务应用时官方侧栏和顶栏不出现，应用直接全屏。入口二选一：屏幕边缘的透明液态玻璃细条（可拖动换边、横竖屏独立记位置），或从客体应用底部上滑呼出；新装默认边缘细条 + iOS 堆叠。
+- iOS 堆叠卡片按系统原生几何重做：点卡片切换，上滑关闭并自动补位，下滑卡片进设置，点空白最小化；也可切换平铺卡片（下滑锁定、底部「清理」长按进设置）。关闭无翻页动画。
+- 长按卡片切换为可拖动、可缩放的小窗，小窗常驻顶层，手动最小化才收起；标题栏左侧图标弹出官方菜单（含画中画），右侧三个独立液态玻璃按钮，颜色可按应用图标取色（设置中开关）。
+- 长按细条调宽度、高度、不透明度、圆角和形状预设，并可开启自动隐藏（延时与隐藏触摸区可调，隐藏后点触摸区直接呼出）；上滑模式有「自动优化」微调触发灵敏度。卡片缩略图为应用自身画面。
 - 界面语言跟随系统（中文 / English）；不联网、不收集数据；已在 iOS 27.2.1–27.3.1 测试。
 
 版本更新内容见 [Releases](https://github.com/HHYWYH/LC-Advanced-Background/releases)。
@@ -59,10 +59,10 @@ LC 打不开或卸载时：用「文件」App 删除 `Documents/Tweaks`（含 `U
 
 ## Features
 
-- The official Dock and window bar never appear in multitask; apps open full-screen, with a transparent liquid-glass strip at the screen edge (draggable, position remembered).
-- Tap the strip for an iOS-style card switcher: tap to switch, swipe up to close, Minimize / Clear / Back glass buttons, no page-flip on close.
-- Long-press a card for a draggable, resizable floating window that stays on top until minimized manually; the title-bar icon opens the official menu (including Picture in Picture), and the three glass buttons can tint to the app icon.
-- Long-press the strip to adjust width, height, opacity, corner radius and shape presets; card thumbnails show the app's own screen.
+- The official Dock and window bar never appear in multitask; apps open full-screen. Two entry modes: a transparent liquid-glass strip at the screen edge (draggable, position remembered per orientation), or swipe up from the guest app's bottom. Fresh installs default to edge strip + iOS stack.
+- iOS stack cards rebuilt to measured native geometry: tap to switch, swipe up to close with automatic refill, swipe down on a card for settings, tap blank to minimize; flat cards are also available (swipe down to lock, Clear button long-press for settings). No page-flip on close.
+- Long-press a card for a draggable, resizable floating window that stays on top until minimized manually; the title-bar icon opens the official menu (including Picture in Picture), and the three glass buttons can tint to the app icon (toggleable in settings).
+- Long-press the strip to adjust width, height, opacity, corner radius and shape presets, with optional auto-hide (delay and hidden touch area configurable; tapping the hidden area opens cards directly); swipe-up mode has Auto-optimize for trigger sensitivity. Card thumbnails show the app's own screen.
 - UI language follows the system (Chinese / English); no network, no data collection; tested on iOS 27.2.1–27.3.1.
 
 See [Releases](https://github.com/HHYWYH/LC-Advanced-Background/releases) for what's new in each version.
