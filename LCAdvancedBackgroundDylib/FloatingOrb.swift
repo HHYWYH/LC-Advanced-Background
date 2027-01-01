@@ -1054,6 +1054,43 @@ final class FloatingOrb: NSObject {
         return section
     }
 
+
+    /// 按钮取色 switch row, shown in both entry modes
+    /// (the wheel button only exists in the long-press
+    /// strip panel, which gesture mode cannot reach).
+    private func makeTintRow() -> UIStackView {
+        let row = UIStackView()
+        row.axis = .horizontal
+        row.alignment = .center
+        row.spacing = 12
+        row.layoutMargins = UIEdgeInsets(
+            top: 0, left: 0, bottom: 0, right: 6)
+        row.isLayoutMarginsRelativeArrangement = true
+        let label = UILabel()
+        label.text = L10n.tintButtons
+        label.font = .systemFont(ofSize: 14)
+        label.setContentHuggingPriority(
+            .defaultLow, for: .horizontal)
+        label.setContentCompressionResistancePriority(
+            .defaultLow, for: .horizontal)
+        row.addArrangedSubview(label)
+        let toggle = UISwitch()
+        toggle.isOn = defaults.object(
+            forKey: StripKey.tintButtons) as? Bool ?? true
+        toggle.setContentHuggingPriority(
+            .required, for: .horizontal)
+        toggle.setContentCompressionResistancePriority(
+            .required, for: .horizontal)
+        toggle.addAction(UIAction { [weak self, weak toggle] _ in
+            guard let self, let toggle else { return }
+            self.defaults.set(toggle.isOn,
+                              forKey: StripKey.tintButtons)
+            CardSwitcher.restyleWindowBars()
+        }, for: .valueChanged)
+        row.addArrangedSubview(toggle)
+        return row
+    }
+
     func showSettingsPanel() {
         guard let scene = UIApplication.shared.connectedScenes
             .compactMap({ $0 as? UIWindowScene }).first
@@ -1178,6 +1215,7 @@ final class FloatingOrb: NSObject {
         gestureSection.spacing = 10
         stack.addArrangedSubview(stripSection)
         stack.addArrangedSubview(gestureSection)
+        stripSection.addArrangedSubview(makeTintRow())
         stripSection.addArrangedSubview(
             makeAutoHideSection(relayout: {
                 UIView.animate(withDuration: 0.28) {
@@ -1220,6 +1258,7 @@ final class FloatingOrb: NSObject {
             }, for: .valueChanged)
             tuneRow.addArrangedSubview(tuneSwitch)
             gestureSection.addArrangedSubview(tuneRow)
+            gestureSection.addArrangedSubview(makeTintRow())
 
         }
 

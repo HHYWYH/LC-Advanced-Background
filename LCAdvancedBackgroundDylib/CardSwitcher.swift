@@ -1059,21 +1059,26 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             // Tint off: low-saturation version of the icon
             // colour instead of pure black/white.
             let base: UIColor
-            if tintOn {
-                base = iconTint
+            var h: CGFloat = 0, sat: CGFloat = 0
+            var bri: CGFloat = 0, alp: CGFloat = 0
+            if iconTint.getHue(&h, saturation: &sat,
+                               brightness: &bri,
+                               alpha: &alp), sat > 0.05 {
+                // On: boosted saturation so the tint reads
+                // clearly. Off: nearly grey, keeping a
+                // hint of the hue. The gap between the two
+                // states must be obvious.
+                base = tintOn
+                    ? UIColor(hue: h,
+                              saturation: max(sat, 0.7),
+                              brightness: min(max(bri, 0.45), 0.85),
+                              alpha: 1)
+                    : UIColor(hue: h,
+                              saturation: sat * 0.12,
+                              brightness: bri,
+                              alpha: 1)
             } else {
-                var h: CGFloat = 0, sat: CGFloat = 0
-                var bri: CGFloat = 0, alp: CGFloat = 0
-                if iconTint.getHue(&h, saturation: &sat,
-                                   brightness: &bri,
-                                   alpha: &alp) {
-                    base = UIColor(hue: h,
-                                   saturation: sat * 0.35,
-                                   brightness: bri,
-                                   alpha: 1)
-                } else {
-                    base = .secondaryLabel
-                }
+                base = tintOn ? iconTint : .secondaryLabel
             }
             let color = base.resolvedColor(
                 with: (controller as? UIViewController)?.traitCollection ?? .current)
