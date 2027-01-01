@@ -174,6 +174,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             })
             .max(by: { zOrder($0) < zOrder($1) }),
            zOrder(front) >= 0 {
+            RunningApps.shared.promote(uuid: front.uuid)
             // Windowed captures are cropped to the window
             // aspect and would spoil the card; keep the last
             // full-screen thumbnail instead.
@@ -270,13 +271,15 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                     })
             }
         }
-        // Stack entry from a full-screen app: actively
-        // yield to the right after the entrance and stay
-        // there, like the native switcher (dragging
-        // re-snaps to a page, tapping either card
-        // switches). 0.375 page leaves the previous card
-        // exposed by about the same width as the adjusted
-        // right-hand card (~116pt on a 402pt-wide screen).
+        // Stack entry from a full-screen app: yield one
+        // full page after the entrance and stay there, so
+        // the previous card is centred and the app just
+        // left sits on the right exposed by ~116pt (the
+        // adjusted right-hand reveal). This is the same
+        // resting position as manually swiping to the
+        // previous card and releasing; a fractional yield
+        // also made the centred card read as a side card
+        // for swipe-close refill.
         if CardStyle.current == .iosStack,
            !UIAccessibility.isReduceMotionEnabled,
            cards.count > 1 {
@@ -294,7 +297,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                           let scrollView = self.scrollView
                     else { return }
                     let stride = self.pageStride
-                    let yielded = (CGFloat(focus) - 0.375)
+                    let yielded = CGFloat(focus - 1)
                         * stride
                     guard abs(scrollView.contentOffset.x
                         - CGFloat(focus) * stride) < 2
@@ -1562,6 +1565,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         }
     }
     @objc private func minimizeAllTapped() {
+        RunningApps.shared.promoteFrontFullscreen()
         if let manager {
             let selector = NSSelectorFromString(
                 "minimizeAllWindowsWithExcept:")

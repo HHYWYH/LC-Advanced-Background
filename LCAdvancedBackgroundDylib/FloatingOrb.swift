@@ -29,6 +29,7 @@ final class FloatingOrb: NSObject {
     private var button: UIButton?
     private var panel: UIWindow?
     private var windowedUUIDs = Set<String>()
+    private var lastFrontUUID: String?
     private let sideKey = "LCAdvancedBackground.stripOnRight"
     private let yKey = "LCAdvancedBackground.stripYRatio"
 
@@ -55,7 +56,10 @@ final class FloatingOrb: NSObject {
         }
     }
 
-    func forget(_ uuid: String) { windowedUUIDs.remove(uuid) }
+    func forget(_ uuid: String) {
+        windowedUUIDs.remove(uuid)
+        if lastFrontUUID == uuid { lastFrontUUID = nil }
+    }
 
     func start(manager: NSObject) {
         self.manager = manager
@@ -102,6 +106,21 @@ final class FloatingOrb: NSObject {
             cachedDock = Self.dockView(of: manager)
         }
         cachedDock?.isHidden = true
+        // Re-entering a running app may not re-register it;
+        // promote on front-app change so minimizing it
+        // afterwards leaves its card most-recent.
+        if let frontUUID = RunningApps.shared
+            .frontFullscreenUUID() {
+            if frontUUID != lastFrontUUID {
+                lastFrontUUID = frontUUID
+                RunningApps.shared.promote(uuid: frontUUID)
+            }
+        } else {
+            // Minimized/all windowed: the next full-screen
+            // app counts as a fresh entry even if it is
+            // the same app coming back.
+            lastFrontUUID = nil
+        }
         let live = RunningApps.shared.liveEntries()
         // A window maximized from its own bar button goes to
         // the very front (unlike card switching, which keeps
@@ -633,7 +652,7 @@ final class FloatingOrb: NSObject {
         vc.view.addSubview(group)
         // Card height adapts to its content (auto-hide
         // expansion included); the external tab switches
-        // (44 + 8 + 44) hang below it. The group keeps
+        // (56 + 8 + 56) hang below it. The group keeps
         // card and switches centered together.
         relayoutPanel = { [weak vc, weak group, weak card,
                            weak stack, weak controls] in
@@ -647,7 +666,7 @@ final class FloatingOrb: NSObject {
                        height: UIView.layoutFittingCompressedSize.height),
                 withHorizontalFittingPriority: .required,
                 verticalFittingPriority: .fittingSizeLevel)
-            let controlsHeight: CGFloat = 108
+            let controlsHeight: CGFloat = 120
             let gap: CGFloat = 8
             let maxCardHeight = max(
                 160, size.height - 40 - gap - controlsHeight)
@@ -892,7 +911,7 @@ final class FloatingOrb: NSObject {
             // only clamps when the screen is too short, in
             // which case the card content scrolls. The
             // external switches hang below the card.
-            let controlsHeight: CGFloat = 108
+            let controlsHeight: CGFloat = 120
             let gap: CGFloat = 8
             let maxCardHeight = max(
                 120, s.height - 40 - gap - controlsHeight)
@@ -1076,43 +1095,46 @@ final class FloatingOrb: NSObject {
 
 /// Two-choice switch backed by a real UITabBar: on
 /// iOS 26+ the tab bar is the control the system gives
-/// the floating liquid-glass pill (refraction, lens
-/// thumb), which UISegmentedControl does not get.
-/// Two switches cannot share one tab bar (one selection
-/// per bar), so the pair stays as two stacked bars,
-/// each its own glass pill, sized close to the old
-/// segmented rows (44pt vs 36pt).
+/// the floating liquid-glass pill, which a segmented
+/// control only gets while interacting.
+///
+/// Geometry, measured on device: a standalone two-item
+/// text-only bar draws its pill at its content size
+/// (~188pt wide) centred in whatever frame it is given;
+/// itemWidth/itemPositioning do not stretch the pill,
+/// and a 50pt frame squeezes it to ~35pt with the
+/// labels clipped at the bottom. So the bar keeps its
+/// native 188x64 size and is scaled horizontally to
+/// the settings-box width (280/320pt), making the
+/// visible pill exactly box-width; the title labels
+/// are counter-scaled so the text itself is not
+/// stretched. The switch slot is 56pt (the pill's
+/// height at native size), so the 8pt gaps around it
+/// are the visible gaps.
 final class GlassTabSwitch: UIView, UITabBarDelegate {
     var onChange: ((Int) -> Void)?
     private let tabBar = UITabBar()
     private(set) var selectedIndex: Int
-
     private let itemCount: Int
+    private static let nativeWidth: CGFloat = 188
+    private static let nativeHeight: CGFloat = 64
 
     init(items: [String], selected: Int) {
         itemCount = max(items.count, 1)
         selectedIndex = min(max(selected, 0),
                             max(items.count - 1, 0))
         super.init(frame: .zero)
+        clipsToBounds = false
         tabBar.delegate = self
-        // Text only, no icons.
+        // Text only, no icons, native title size: a
+        // custom font is ignored by the liquid-glass
+        // bar and only risks clipping.
         tabBar.items = items.enumerated().map { index, title in
             UITabBarItem(title: title, image: nil, tag: index)
         }
-        // Stretch the floating pill to the full width of
-        // the settings card above it instead of sizing to
-        // its two items.
-        tabBar.itemPositioning = .fill
-        let itemAppearance = UITabBarItem.appearance(
-            whenContainedInInstancesOf: [GlassTabSwitch.self])
-        itemAppearance.setTitleTextAttributes(
-            [.font: UIFont.systemFont(
-                ofSize: 14, weight: .regular)],
-            for: .normal)
-        itemAppearance.setTitleTextAttributes(
-            [.font: UIFont.systemFont(
-                ofSize: 14, weight: .semibold)],
-            for: .selected)
+        tabBar.itemPositioning = .centered
+        tabBar.itemWidth = Self.nativeWidth / CGFloat(itemCount)
+        tabBar.itemSpacing = 0
         if !items.isEmpty {
             tabBar.selectedItem = tabBar.items?[selectedIndex]
         }
@@ -1124,13 +1146,14 @@ final class GlassTabSwitch: UIView, UITabBarDelegate {
         addSubview(tabBar)
         tabBar.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            tabBar.leadingAnchor.constraint(
-                equalTo: leadingAnchor),
-            tabBar.trailingAnchor.constraint(
-                equalTo: trailingAnchor),
-            tabBar.topAnchor.constraint(equalTo: topAnchor),
-            tabBar.bottomAnchor.constraint(
-                equalTo: bottomAnchor),
+            tabBar.centerXAnchor.constraint(
+                equalTo: centerXAnchor),
+            tabBar.centerYAnchor.constraint(
+                equalTo: centerYAnchor),
+            tabBar.widthAnchor.constraint(
+                equalToConstant: Self.nativeWidth),
+            tabBar.heightAnchor.constraint(
+                equalToConstant: Self.nativeHeight),
         ])
     }
 
@@ -1138,14 +1161,29 @@ final class GlassTabSwitch: UIView, UITabBarDelegate {
     required init?(coder: NSCoder) { fatalError() }
 
     override var intrinsicContentSize: CGSize {
-        CGSize(width: UIView.noIntrinsicMetric, height: 50)
+        CGSize(width: UIView.noIntrinsicMetric, height: 56)
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        if bounds.width > 0 {
-            tabBar.itemWidth =
-                bounds.width / CGFloat(itemCount)
+        guard bounds.width > 0 else { return }
+        let scale = bounds.width / Self.nativeWidth
+        tabBar.transform = CGAffineTransform(
+            scaleX: scale, y: 1)
+        counterScaleLabels(scale)
+    }
+
+    /// Undo the horizontal stretch on the title labels
+    /// (the bar keeps two copies of each title).
+    private func counterScaleLabels(_ scale: CGFloat) {
+        guard scale > 0 else { return }
+        var stack = tabBar.subviews
+        while let view = stack.popLast() {
+            if view is UILabel {
+                view.transform = CGAffineTransform(
+                    scaleX: 1 / scale, y: 1)
+            }
+            stack.append(contentsOf: view.subviews)
         }
     }
 
@@ -1154,6 +1192,14 @@ final class GlassTabSwitch: UIView, UITabBarDelegate {
         guard item.tag != selectedIndex else { return }
         selectedIndex = item.tag
         onChange?(item.tag)
+        // Selection may rebuild the title labels.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.bounds.width > 0 else {
+                return
+            }
+            self.counterScaleLabels(
+                self.bounds.width / Self.nativeWidth)
+        }
     }
 }
 

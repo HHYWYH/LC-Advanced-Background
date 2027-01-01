@@ -153,6 +153,39 @@ final class RunningApps {
         entries.append(entries.remove(at: index))
     }
 
+    /// Promote the visible full-screen app with the highest
+    /// z-order. Re-entering an already-running app does not
+    /// always go through addRunningApp, so registration order
+    /// alone leaves its card in the old position.
+    func frontFullscreenUUID() -> String? {
+        func zOrder(_ entry: RunningAppEntry) -> Int {
+            guard let view = entry.view, !view.isHidden,
+                  view.alpha > 0.01, view.window != nil
+            else { return -1 }
+            return view.superview?.subviews
+                .firstIndex(of: view) ?? -1
+        }
+        guard let front = liveEntries()
+            .filter({ entry in
+                entry.view.map {
+                    !$0.isHidden && CardSwitcher.isMaximized($0)
+                } ?? false
+            })
+            .max(by: { zOrder($0) < zOrder($1) }),
+            zOrder(front) >= 0
+        else { return nil }
+        return front.uuid
+    }
+
+    @discardableResult
+    func promoteFrontFullscreen() -> String? {
+        guard let uuid = frontFullscreenUUID() else {
+            return nil
+        }
+        promote(uuid: uuid)
+        return uuid
+    }
+
     func unregister(uuid: String) {
         entries.removeAll { $0.uuid == uuid }
     }
@@ -879,25 +912,40 @@ final class SwipeUpGuestTarget: NSObject,
         return true
     }
 
-    /// Tab-bar recognizers wait for our verdict (bounded by
-    /// the hold window) so press animations don't play.
+    /// Bottom-bar recognizers wait for our verdict (bounded
+    /// by the hold window) so press animations don't play.
+    /// Native tab bars are covered by ancestry; custom bars
+    /// (the low-success case) often attach pan/drag
+    /// recognizers to plain views, so any guest recognizer
+    /// whose view intersects the bottom zone waits too.
+    /// Scroll-view panning is excluded: content scrolling
+    /// must not be held hostage by the swipe verdict.
     func gestureRecognizer(
         _ g: UIGestureRecognizer,
         shouldBeRequiredToFailBy other: UIGestureRecognizer
     ) -> Bool {
         guard Self.isGuestRecognizer(other),
-              var v = other.view
+              let otherView = other.view,
+              let window = g.view as? UIWindow,
+              otherView.window === window
         else { return false }
-        while true {
-            if v is UITabBar || v is UIToolbar
-                || NSStringFromClass(type(of: v))
+        if let scroll = otherView as? UIScrollView,
+           other === scroll.panGestureRecognizer {
+            return false
+        }
+        var v: UIView? = otherView
+        while let view = v {
+            if view is UITabBar || view is UIToolbar
+                || NSStringFromClass(type(of: view))
                     .contains("TabBar") {
                 return true
             }
-            guard let superview = v.superview
-            else { return false }
-            v = superview
+            v = view.superview
         }
+        let frame = otherView.convert(otherView.bounds, to: nil)
+        let zoneTop = window.bounds.height - Self.zoneHeight
+        return frame.maxY > zoneTop
+            && frame.minY < window.bounds.height
     }
 
     func gestureRecognizerShouldBegin(
