@@ -188,9 +188,19 @@ final class FloatingOrb: NSObject {
         let previewing = previewHideAt.map {
             Date() < $0
         } ?? false
+        // While the card switcher is open, keep resetting
+        // the hide timer so the strip reappears visible
+        // after closing and only hides again after the
+        // full delay. Never hide on the LC home page
+        // (everything minimized): no fullscreen app in
+        // front means the strip stays visible.
+        if CardSwitcher.shared.isOpen {
+            lastInteract = Date()
+        }
         let shouldHide = previewing
             || (autoHideOn && panel == nil
             && !isDragging
+            && SwipeUpTest.frontIsFullscreen()
             && Date().timeIntervalSince(lastInteract) > GestureParams.hostValue("hideDelay"))
         if shouldHide != autoHidden {
             autoHidden = shouldHide
@@ -1262,6 +1272,14 @@ final class FloatingOrb: NSObject {
 
         }
 
+        let versionLabel = UILabel()
+        versionLabel.font = .monospacedSystemFont(
+            ofSize: 10, weight: .regular)
+        versionLabel.textColor = .secondaryLabel
+        versionLabel.text = "v0.10.0"
+        versionLabel.textAlignment = .center
+        stack.addArrangedSubview(versionLabel)
+
         stripSection.isHidden = EntryMode.current != .strip
         gestureSection.isHidden =
             EntryMode.current != .gesture
@@ -1276,7 +1294,9 @@ final class FloatingOrb: NSObject {
 
     @objc private func tapped() {
         // Hidden strip: tap opens the cards directly,
-        // no restore-first step.
+        // no restore-first step. touchInteract also
+        // clears the hidden state and restarts the
+        // hide timer from now.
         touchInteract()
         // While the settings panel is open, tapping the strip
         // closes it instead of opening the switcher.
