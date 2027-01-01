@@ -117,6 +117,16 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     private var snapV: CGFloat = 0
     private var snapTo: CGFloat = 0
 
+    // Refill after a close: each card keeps its index delta,
+    // which a spring drives to zero, so cards move along the
+    // stack curve instead of straight lines.
+    private var refillDelta: [String: CGFloat] = [:]
+    private var refillLink: CADisplayLink?
+    private var refillX: CGFloat = 0
+    private var refillV: CGFloat = 0
+    private var refillResponse: CGFloat = 0.4
+    private var refillDamping: CGFloat = 0.9
+
     private override init() { super.init() }
 
 
@@ -214,7 +224,16 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         if !UIAccessibility.isReduceMotionEnabled {
             viewController.view.layoutIfNeeded()
             let count = cards.count
-            for (i, card) in cards.enumerated() {
+            // Opened from the home screen (no full-screen app):
+            // the stack slides in from the left.
+            let fromHome = CardStyle.current == .iosStack
+                && !RunningApps.shared.liveEntries().contains {
+                    $0.view.map {
+                        !$0.isHidden && Self.isMaximized($0)
+                    } ?? false
+                }
+            if fromHome { slideInFromLeft() }
+            for (i, card) in cards.enumerated() where !fromHome {
                 // Keep the scroll-effect scale & alpha; only add a
                 // rise offset on top of visible cards.
                 let base = card.transform
@@ -308,9 +327,34 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         }
     }
 
+    /// Native entrance from home: the newest card starts just
+    /// off the left edge and lands centred; older cards trail
+    /// it slightly and unfold from underneath.
+    private func slideInFromLeft() {
+        let offsetX = scrollView?.contentOffset.x ?? 0
+        let visible = cards.filter { !$0.isHidden }
+        let travel = visible.map { $0.frame.maxX - offsetX }
+            .max() ?? 0
+        for (order, card) in visible.reversed().enumerated() {
+            let end = card.center
+            card.center.x -= travel
+            // Critically damped, about 0.55s response.
+            let spring = UISpringTimingParameters(
+                mass: 1, stiffness: 132, damping: 23,
+                initialVelocity: .zero)
+            let animator = UIViewPropertyAnimator(
+                duration: 0, timingParameters: spring)
+            animator.isUserInteractionEnabled = true
+            animator.addAnimations { card.center = end }
+            animator.startAnimation(
+                afterDelay: Double(min(order, 3)) * 0.03)
+        }
+    }
+
     func dismiss(animated: Bool = true) {
         guard let window else { return }
         stopSnap()
+        stopRefill()
         isOpen = false
         SwipeUpTest.noteToggle()
         SwipeUpTest.resetDeferral()
@@ -573,6 +617,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                 / max(pageStride, 1)
             for (index, card) in cards.enumerated() {
                 let p = CGFloat(index) - offset
+                    + (refillDelta[card.entryUUID] ?? 0) * refillX
                 card.isHidden = p < -3 || p > 2
                 guard !card.isHidden else { continue }
                 let scale = 0.685 + 0.0105 * p
@@ -612,11 +657,12 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             / max(pageStride, 1)
         for (index, card) in cards.enumerated() {
             let p = CGFloat(index) - offset
+                + (refillDelta[card.entryUUID] ?? 0) * refillX
             card.isHidden = abs(p) > 3
             guard !card.isHidden else { continue }
             let progress = min(abs(p), 1)
             card.center = CGPoint(
-                x: w / 2 + CGFloat(index) * pageStride,
+                x: w / 2 + (p + offset) * pageStride,
                 y: h * 0.49)
             card.apply(p: p, scale: base * (1 - progress * 0.04),
                        dim: 0, z: 10 - progress)
@@ -683,6 +729,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         stopSnap()
+        stopRefill()
     }
 
     func gestureRecognizer(
@@ -698,6 +745,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         // is kept for flat mode.
         guard isOpen, let scrollView else { return }
         stopSnap()
+        stopRefill()
         rebuildCards()
         if let bounds = rootViewController?.view.bounds {
             layout(bounds: bounds)
@@ -1404,33 +1452,38 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     }
 
     private func close(_ entry: RunningAppEntry) {
-        // Stack close: the neighbour slides into the
-        // vacated focus spot with a spring (native
-        // refill). Capture every surviving card's screen
-        // position first; rebuildCards recreates the card
-        // views, so continuity is restored by hand below.
-        let isStack = CardStyle.current == .iosStack
-        let stride = pageStride
-        let oldOffsetX = scrollView?.contentOffset.x ?? 0
+        let stride = max(pageStride, 1)
+        let oldOffset = (scrollView?.contentOffset.x ?? 0) / stride
         let focusIndex = cards.isEmpty ? 0 : max(0, min(
-            cards.count - 1,
-            Int((oldOffsetX / max(stride, 1)).rounded())))
+            cards.count - 1, Int(oldOffset.rounded())))
         let closedIndex = entries.firstIndex {
             $0.uuid == entry.uuid
         } ?? focusIndex
-        var oldVisual: [String: (centerX: CGFloat,
-                                 centerY: CGFloat,
-                                 transform: CGAffineTransform,
-                                 alpha: CGFloat)] = [:]
-        if isStack {
-            for card in cards
-            where card.entryUUID != entry.uuid
-                && !card.isHidden {
-                oldVisual[card.entryUUID] = (
-                    card.center.x - oldOffsetX,
-                    card.center.y, card.transform, card.alpha)
-            }
+        // Where every card is right now, in index units.
+        var oldP: [String: CGFloat] = [:]
+        for (index, card) in cards.enumerated() {
+            oldP[card.entryUUID] = CGFloat(index) - oldOffset
+                + (refillDelta[card.entryUUID] ?? 0) * refillX
         }
+        // Let the closed card finish flying on its own while
+        // the others already start to move.
+        if let leaving = cards.first(where: {
+               $0.entryUUID == entry.uuid
+           }),
+           let scrollView, let root = rootViewController?.view {
+            cards.removeAll { $0 === leaving }
+            leaving.center = scrollView.convert(
+                leaving.center, to: root)
+            leaving.isUserInteractionEnabled = false
+            leaving.layer.zPosition = 100
+            root.addSubview(leaving)
+            UIView.animate(
+                withDuration: 0.18, delay: 0,
+                options: .curveEaseIn,
+                animations: { leaving.animateUpAndOut() },
+                completion: { _ in leaving.removeFromSuperview() })
+        }
+        stopSnap()
         terminate(entry)
         RunningApps.shared.unregister(uuid: entry.uuid)
         if RunningApps.shared.liveEntries().isEmpty {
@@ -1438,60 +1491,67 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             return
         }
         rebuildCards()
-        guard isStack, let scrollView, !cards.isEmpty
-        else { return }
-        // Refill target: closing the focused card takes
-        // the left neighbour, except when two cards remain
-        // (right neighbour) or one remains (centred,
-        // p = 0). Closing a side card keeps focus on the
-        // same app.
+        guard let scrollView, !cards.isEmpty else { return }
+        // Refill rule: more than two remaining pulls the
+        // left neighbour in, two remaining pulls the
+        // right neighbour in, one remaining centres.
+        // Closing a side card keeps focus on the same app.
         let remaining = cards.count
-        let target: Int
-        if remaining == 1 {
-            target = 0
-        } else if closedIndex != focusIndex {
-            target = max(0, min(remaining - 1,
-                focusIndex - (closedIndex < focusIndex
-                    ? 1 : 0)))
-        } else if remaining == 2 {
-            target = min(closedIndex, remaining - 1)
-        } else {
-            target = max(closedIndex - 1, 0)
+        var target = focusIndex
+        if closedIndex < focusIndex {
+            target = focusIndex - 1
+        } else if closedIndex == focusIndex {
+            target = remaining == 2
+                ? min(closedIndex, remaining - 1)
+                : closedIndex - 1
         }
-        stopSnap()
+        target = max(0, min(remaining - 1, target))
+        refillDelta = [:]
+        for (index, card) in cards.enumerated() {
+            if let old = oldP[card.entryUUID] {
+                refillDelta[card.entryUUID] =
+                    old - CGFloat(index - target)
+            }
+        }
+        // Last card: slower with a visible overshoot.
+        refillResponse = remaining == 1 ? 0.42 : 0.4
+        refillDamping = remaining == 1 ? 0.6 : 0.9
+        startRefill()
         scrollView.contentOffset = CGPoint(
             x: CGFloat(target) * stride, y: 0)
         updateScrollEffects()
-        // Start each surviving card where it was on screen,
-        // then spring to the refilled layout. Cards that
-        // were off-screen fade in at their target.
-        var targets: [(card: SwitcherCardView,
-                       center: CGPoint,
-                       transform: CGAffineTransform)] = []
-        for card in cards where !card.isHidden {
-            targets.append((card, card.center, card.transform))
-            if let old = oldVisual[card.entryUUID] {
-                card.center = CGPoint(
-                    x: old.centerX + scrollView.contentOffset.x,
-                    y: old.centerY)
-                card.transform = old.transform
-                card.alpha = old.alpha
-            } else {
-                card.alpha = 0
-            }
+    }
+
+    private func startRefill() {
+        refillLink?.invalidate()
+        refillX = 1
+        refillV = 0
+        let link = CADisplayLink(
+            target: self, selector: #selector(stepRefill(_:)))
+        link.preferredFrameRateRange = CAFrameRateRange(
+            minimum: 60, maximum: 120, preferred: 120)
+        link.add(to: .main, forMode: .common)
+        refillLink = link
+    }
+
+    private func stopRefill() {
+        refillLink?.invalidate()
+        refillLink = nil
+        refillDelta = [:]
+        refillX = 0
+    }
+
+    @objc private func stepRefill(_ link: CADisplayLink) {
+        let dt = CGFloat(min(
+            link.targetTimestamp - link.timestamp, 1.0 / 60))
+        let w = 2 * .pi / refillResponse
+        refillV += (-w * w * refillX
+            - 2 * refillDamping * w * refillV) * dt
+        refillX += refillV * dt
+        if abs(refillX) < 0.002, abs(refillV) < 0.02 {
+            stopRefill()
         }
-        UIView.animate(
-            withDuration: 0.45, delay: 0,
-            usingSpringWithDamping: 0.86,
-            initialSpringVelocity: 0,
-            options: [.allowUserInteraction,
-                      .beginFromCurrentState]) {
-            for item in targets {
-                item.card.center = item.center
-                item.card.transform = item.transform
-                item.card.alpha = 1
-            }
-        }
+        updateScrollEffects()
     }
 
     /// Terminate the guest via its window controller's official
@@ -1907,11 +1967,8 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
     }
 
     private func animateOutAndClose() {
-        UIView.animate(withDuration: 0.25, animations: {
-            self.animateUpAndOut()
-        }, completion: { _ in
-            self.onClose?()
-        })
+        // close() animates this card away itself.
+        onClose?()
     }
 
     override func gestureRecognizerShouldBegin(
