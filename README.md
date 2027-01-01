@@ -94,3 +94,7 @@ If LiveContainer won't open, or to uninstall: delete the dylib from `Documents/T
 ## Community Variants
 
 - [EnderMinecraft's iPadOS-style variant](https://github.com/EnderMinecraft/LC-Advanced-Background): floating-window bar with iPadOS-style traffic-light controls and a centered title, maintained by its author. Based on an earlier version and may not include the latest mainline fixes; not supported by the mainline.
+
+## Star History
+
+[![Star History Chart](https://api.star-history.com/svg?repos=HHYWYH/LC-Advanced-Background&type=Date&theme=dark)](https://star-history.com/#HHYWYH/LC-Advanced-Background&Date)
