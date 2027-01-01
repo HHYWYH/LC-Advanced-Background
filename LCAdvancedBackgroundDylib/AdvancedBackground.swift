@@ -604,7 +604,7 @@ enum SwipeUpTest {
     static let notificationName = "com.jhon.lcab.swipeup"
 
     private static func refreshDiag() {
-        diag = "v0.10.0 mode=\(EntryMode.current.rawValue) "
+        diag = "v0.10.1 mode=\(EntryMode.current.rawValue) "
             + "act=\(lastActive.map { $0 ? "1" : "0" } ?? "-") "
             + "q\(queries) ret=\(lastReturn) ntf=\(notifies)"
     }

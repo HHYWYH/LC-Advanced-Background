@@ -845,7 +845,7 @@ final class FloatingOrb: NSObject {
             ofSize: 10, weight: .regular)
         logLabel.textColor = .secondaryLabel
         logLabel.numberOfLines = 0
-        logLabel.text = "v0.10.0"
+        logLabel.text = "v0.10.1"
         logLabel.textAlignment = .center
         stack.addArrangedSubview(logLabel)
 
@@ -1276,7 +1276,7 @@ final class FloatingOrb: NSObject {
         versionLabel.font = .monospacedSystemFont(
             ofSize: 10, weight: .regular)
         versionLabel.textColor = .secondaryLabel
-        versionLabel.text = "v0.10.0"
+        versionLabel.text = "v0.10.1"
         versionLabel.textAlignment = .center
         stack.addArrangedSubview(versionLabel)
 
