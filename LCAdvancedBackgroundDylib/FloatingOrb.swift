@@ -102,8 +102,8 @@ final class FloatingOrb: NSObject {
         SwipeUpTest.refresh()
         // Keep the official dock collapsed and out of sight; the
         // strip replaces it as the entry point.
-        if (manager.value(forKey: "isCollapsed") as? Bool) == false {
-            manager.setValue(true, forKey: "isCollapsed")
+        if (manager.safeValue("isCollapsed") as? Bool) == false {
+            manager.safeSet(true, "isCollapsed")
             EdgeDockAutoCollapse.notify(manager)
         }
         if cachedDock == nil {

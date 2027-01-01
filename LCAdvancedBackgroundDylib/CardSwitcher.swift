@@ -736,11 +736,10 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                 : CGSize(width: 320, height: 524)
             let slot = Self.slotFrame(
                 for: entry, size: size, window: window)
-            controller.setValue(NSValue(cgRect: CGRect(
+            controller.safeSet(NSValue(cgRect: CGRect(
                 x: slot.minX / maxF.width,
                 y: slot.minY / maxF.height,
-                width: size.width, height: size.height)),
-                forKey: "originalFrame")
+                width: size.width, height: size.height)), "originalFrame")
         }
         switchTo(entry)
         if wasMax {
@@ -870,7 +869,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         guard let view = entry.view, !view.isHidden,
               view.alpha > 0.99, !isMaximized(view),
               let controller = controller(of: view),
-              let bar = controller.value(forKey: "navigationBar")
+              let bar = controller.safeValue("navigationBar")
                   as? UINavigationBar
         else { return }
         // Verified bars need no per-tick layout checks; the
@@ -886,7 +885,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             // lastZAction = "bar " + entry.name + " " + timeStamp()
             styleWindowBar(controller, entry: entry)
         } else {
-            let nav = controller.value(forKey: "navigationItem")
+            let nav = controller.safeValue("navigationItem")
                 as? UINavigationItem
             let items = (nav?.leftBarButtonItems ?? [])
                 + (nav?.rightBarButtonItems ?? [])
@@ -968,7 +967,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     static func isMaximized(_ view: UIView) -> Bool {
         guard let controller = controller(of: view)
         else { return true }
-        return (controller.value(forKey: "isMaximized")
+        return (controller.safeValue("isMaximized")
             as? Bool) ?? true
     }
 
@@ -1045,7 +1044,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         // Upstream declares its own navigationItem property;
         // read it via KVC so styling and the missing-check in
         // syncWindowBar look at the same object.
-        guard let nav = controller.value(forKey: "navigationItem")
+        guard let nav = controller.safeValue("navigationItem")
             as? UINavigationItem else { return }
         let icon = AppIconLoader.icon(appName: entry.name)
         if #available(iOS 26.0, *) {
@@ -1248,15 +1247,15 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         guard let view = entry.view,
               let c = controller(of: view),
               c.responds(to: NSSelectorFromString("appSceneVC")),
-              let app = c.value(forKey: "appSceneVC") as? NSObject,
+              let app = c.safeValue("appSceneVC") as? NSObject,
               app.responds(to: NSSelectorFromString("presenter")),
-              let presenter = app.value(forKey: "presenter")
+              let presenter = app.safeValue("presenter")
                   as? NSObject,
               presenter.responds(to: NSSelectorFromString("scene")),
-              let scene = presenter.value(forKey: "scene")
+              let scene = presenter.safeValue("scene")
                   as? NSObject,
               scene.responds(to: NSSelectorFromString("settings")),
-              let settings = scene.value(forKey: "settings")
+              let settings = scene.safeValue("settings")
                   as? NSObject,
               settings.responds(
                   to: NSSelectorFromString("isForeground")),
@@ -1265,13 +1264,13 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         let pause = view.isHidden && !isPiP(c)
             && minimizedUUIDs.contains(entry.uuid)
         guard pause || paused.contains(entry.uuid),
-              settings.value(forKey: "foreground") as? Bool == pause
+              settings.safeValue("foreground") as? Bool == pause
         else { return }
         let block: @convention(block) (NSObject) -> Void = {
             // LCABLog.add("foreground block pause=\(pause ? 1 : 0)")
             if $0.responds(
                 to: NSSelectorFromString("setForeground:")) {
-                $0.setValue(!pause, forKey: "foreground")
+                $0.safeSet(!pause, "foreground")
             }
         }
         // Write the scene directly: appSceneVC's
@@ -1766,7 +1765,7 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
             if let v = entry.view, !v.isHidden,
                CardSwitcher.isMaximized(v),
                let c = CardSwitcher.controller(of: v),
-               let scene = c.value(forKey: "appSceneVC")
+               let scene = c.safeValue("appSceneVC")
                    as? UIViewController,
                let s = scene.view.snapshotView(
                    afterScreenUpdates: false) {

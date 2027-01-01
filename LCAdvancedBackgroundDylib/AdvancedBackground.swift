@@ -26,6 +26,33 @@ import UIKit.UIGestureRecognizerSubclass
 // Multitask guests only capture thumbnails; classic guests
 // return immediately.
 
+
+/// KVC into LiveContainer internals: pre-check only, since
+/// Swift do/catch cannot catch NSUnknownKeyException. A
+/// renamed upstream property must degrade, not crash LC.
+extension NSObject {
+    private func hasSelector(_ name: String) -> Bool {
+        responds(to: NSSelectorFromString(name))
+    }
+    func safeValue(_ key: String) -> Any? {
+        let cap = key.prefix(1).uppercased() + key.dropFirst()
+        guard hasSelector(key) || hasSelector("is" + cap)
+        else {
+            NSLog("[LCAB] missing KVC getter %@", key)
+            return nil
+        }
+        return value(forKey: key)
+    }
+    func safeSet(_ value: Any?, _ key: String) {
+        let cap = key.prefix(1).uppercased() + key.dropFirst()
+        guard hasSelector("set\(cap):") else {
+            NSLog("[LCAB] missing KVC setter %@", key)
+            return
+        }
+        setValue(value, forKey: key)
+    }
+}
+
 @_silgen_name("LCEdgeDockSelfPath")
 private func lcEdgeDockSelfPath() -> UnsafePointer<CChar>?
 
@@ -346,12 +373,12 @@ final class EdgeDockAutoCollapse: NSObject {
     }
 
     static func collapse(_ manager: NSObject) {
-        manager.setValue(true, forKey: "isCollapsed")
+        manager.safeSet(true, "isCollapsed")
         notify(manager)
         // The window may maximize / lay out after the dock state
         // changes; re-notify once so the window bar catches up.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-            manager.setValue(true, forKey: "isCollapsed")
+            manager.safeSet(true, "isCollapsed")
             notify(manager)
         }
     }
@@ -415,7 +442,7 @@ final class EdgeDockHook: NSObject {
         }
         // Collapse before the original runs so the dock's first
         // frame for this app is already the collapsed button.
-        manager.setValue(true, forKey: "isCollapsed")
+        manager.safeSet(true, "isCollapsed")
         callOriginalAdd(manager, appName, appUUID, view)
         if let entry = RunningApps.shared.liveEntries()
             .first(where: { $0.uuid == appUUID }) {
@@ -485,9 +512,9 @@ enum CloseHook {
             // entry once the window bar is hidden; a toast
             // makes clear the system terminated it, not us.
             guard let c = me as? UIViewController,
-                  let uuid = (c.value(forKey: "dataUUID")
+                  let uuid = (c.safeValue("dataUUID")
                       as? String)
-                      ?? (c.value(forKey: "dataUUID") as? UUID)?
+                      ?? (c.safeValue("dataUUID") as? UUID)?
                           .uuidString
             else { original(me, sel, vc); return }
             let manual = c.value(
