@@ -1182,16 +1182,28 @@ final class FloatingOrb: NSObject {
                     rawValue: index) ?? .strip
                 SwipeUpTest.refresh(force: true)
                 self.refresh()
-                stripSectionRef?.isHidden =
-                    EntryMode.current != .strip
-                gestureSectionRef?.isHidden =
-                    EntryMode.current != .gesture
-                // Heights differ per mode (auto-hide section
-                // vs auto-tune row): animate the group to
-                // the new height, staying centred.
-                UIView.animate(withDuration: 0.28) {
-                    relayoutRef?()
-                }
+                // Crossfade only the mode section; the
+                // shared tint row above stays still. Fading
+                // the outgoing section out first keeps its
+                // switches/sliders from being stretched by
+                // the height animation.
+                let showStrip = EntryMode.current == .strip
+                let outgoing = showStrip
+                    ? gestureSectionRef : stripSectionRef
+                let incoming = showStrip
+                    ? stripSectionRef : gestureSectionRef
+                UIView.animate(withDuration: 0.15, animations: {
+                    outgoing?.alpha = 0
+                }, completion: { _ in
+                    outgoing?.isHidden = true
+                    outgoing?.alpha = 1
+                    incoming?.alpha = 0
+                    incoming?.isHidden = false
+                    UIView.animate(withDuration: 0.28) {
+                        relayoutRef?()
+                        incoming?.alpha = 1
+                    }
+                })
             },
             onStyle: { index in
                 CardStyle.current = CardStyle(
