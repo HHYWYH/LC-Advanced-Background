@@ -217,10 +217,39 @@ final class RunningApps {
         entries.removeAll { $0.uuid == uuid }
     }
 
+    private var lastInstallCheck = Date.distantPast
+
     /// Entries whose window view is still alive, most recent first.
     func liveEntries() -> [RunningAppEntry] {
         entries.removeAll { $0.view == nil }
+        pruneUninstalled()
         return entries.reversed()
+    }
+
+    /// Uninstalling a running app deletes its bundle and
+    /// container but LC keeps the guest switchable until
+    /// restart. Detect that (both gone) and close it.
+    /// Throttled: liveEntries runs on refresh ticks.
+    private func pruneUninstalled() {
+        guard !entries.isEmpty,
+              Date().timeIntervalSince(lastInstallCheck) > 2
+        else { return }
+        lastInstallCheck = Date()
+        let gone = entries.filter {
+            !ThumbnailStore.isInstalled(name: $0.name,
+                                        uuid: $0.uuid)
+        }
+        for entry in gone {
+            NSLog("[LCAB] %@ uninstalled while running, closing",
+                  entry.name)
+            entry.view?.isHidden = true
+            _ = CloseHook.manager?.perform(
+                NSSelectorFromString("removeRunningApp:"),
+                with: entry.uuid)
+            entry.view?.removeFromSuperview()
+            ThumbnailStore.delete(uuid: entry.uuid)
+            unregister(uuid: entry.uuid)
+        }
     }
 }
 
@@ -517,8 +546,8 @@ enum CloseHook {
                       ?? (c.safeValue("dataUUID") as? UUID)?
                           .uuidString
             else { original(me, sel, vc); return }
-            let manual = c.value(
-                forKey: "isAppTerminationRequested")
+            let manual = c.safeValue(
+                "isAppTerminationRequested")
                 as? Bool == true
             let name = RunningApps.shared.liveEntries()
                 .first { $0.uuid == uuid }?.name

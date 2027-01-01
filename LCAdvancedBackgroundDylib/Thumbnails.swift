@@ -165,6 +165,33 @@ enum ThumbnailStore {
         return image
     }
 
+    /// Installed = bundle still present in an Applications
+    /// directory OR data container still present. Both
+    /// gone means uninstalled while running. Unreadable
+    /// directories count as installed (never false-kill).
+    static func isInstalled(name: String, uuid: String) -> Bool {
+        for root in guestContainerRoots(uuid: uuid) {
+            if FileManager.default.fileExists(
+                atPath: root.path) { return true }
+        }
+        var sawDirectory = false
+        for directory in AppIconLoader.applicationsDirectories() {
+            guard let bundles = try? FileManager.default
+                .contentsOfDirectory(at: directory,
+                                     includingPropertiesForKeys: nil)
+            else { continue }
+            sawDirectory = true
+            for bundle in bundles
+            where bundle.pathExtension.lowercased() == "app" {
+                if AppIconLoader.matches(bundle: bundle,
+                                         appName: name) {
+                    return true
+                }
+            }
+        }
+        return !sawDirectory
+    }
+
     /// Diagnostic line the guest writes beside each capture.
     static func captureInfo(uuid: String) -> String? {
         for directory in candidateDirectories(uuid: uuid) {
@@ -505,7 +532,7 @@ enum AppIconLoader {
         return nil
     }
 
-    private static func applicationsDirectories() -> [URL] {
+    static func applicationsDirectories() -> [URL] {
         var directories: [URL] = []
         if let home = ProcessInfo.processInfo.environment["HOME"] {
             directories.append(URL(fileURLWithPath: home)
@@ -520,7 +547,7 @@ enum AppIconLoader {
         return directories
     }
 
-    private static func matches(bundle: URL, appName: String) -> Bool {
+    static func matches(bundle: URL, appName: String) -> Bool {
         if bundle.deletingPathExtension().lastPathComponent == appName {
             return true
         }
