@@ -1530,8 +1530,13 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         let targets = cards.filter {
             !Self.locked.contains($0.entryUUID)
         }
-        for card in targets {
-            card.animateUpAndOut()
+        for (index, card) in targets.enumerated() {
+            UIView.animate(
+                withDuration: 0.3,
+                delay: Double(index) * 0.05,
+                options: [.curveEaseIn]) {
+                card.animateUpAndOut()
+            }
         }
         let total = 0.3 + Double(max(targets.count - 1, 0)) * 0.05
         DispatchQueue.main.asyncAfter(deadline: .now() + total) {
