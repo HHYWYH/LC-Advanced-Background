@@ -729,7 +729,6 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         stopSnap()
-        stopRefill()
     }
 
     func gestureRecognizer(
@@ -1492,18 +1491,15 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         }
         rebuildCards()
         guard let scrollView, !cards.isEmpty else { return }
-        // Refill rule: more than two remaining pulls the
-        // left neighbour in, two remaining pulls the
-        // right neighbour in, one remaining centres.
-        // Closing a side card keeps focus on the same app.
+        // Native refill: closing the focused card pulls the
+        // older neighbour in (also when two cards remain);
+        // the newer one stays on the right.
         let remaining = cards.count
         var target = focusIndex
         if closedIndex < focusIndex {
             target = focusIndex - 1
         } else if closedIndex == focusIndex {
-            target = remaining == 2
-                ? min(closedIndex, remaining - 1)
-                : closedIndex - 1
+            target = closedIndex - 1
         }
         target = max(0, min(remaining - 1, target))
         refillDelta = [:]
