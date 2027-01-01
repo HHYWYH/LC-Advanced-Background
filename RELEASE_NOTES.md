@@ -1,5 +1,7 @@
 ## 更新内容
 
+2027 新年快乐🎉 新的一年，给大家带来新版本 v0.10.0，希望你们喜欢。
+
 LC高级后台：液态玻璃细条或上滑手势呼出 iOS 式卡片切换器，支持小窗、锁定清理与中英文界面。
 
 自 v0.9.10 以来：
@@ -13,6 +15,8 @@ LC高级后台：液态玻璃细条或上滑手势呼出 iOS 式卡片切换器�
 安装：推荐最新版 LiveContainer，将 dylib 放进 `Tweaks/UIAddOns` 文件夹并 Sign，不要开「注入到 LiveContainer 自身」开关；旧版稳定版（3.8.0 等，已被官方标记为过时）仍用模块根目录 + 注入开关。更新后重启一次 LiveContainer 即可，客体截图会自动同步，无需手动复制第二份。
 
 ## What's New
+
+Happy New Year 2027 🎉 A new year, and a new version for everyone: v0.10.0. Hope you enjoy it!
 
 LC Advanced Background: a liquid-glass strip or swipe-up gesture opens an iOS-style card switcher, with floating windows, lock-and-clear, and zh/en UI.
 
