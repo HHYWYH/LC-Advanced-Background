@@ -595,6 +595,7 @@ enum SwipeUpTest {
     private static var lastReturn = "-"
     private static var notifies = 0
     private static var lastActive: Bool?
+    private static var lastGuestOn: Bool?
     private static var suppressed = false
     private static var deferBottom = false
     private static var lastToggleAt: CFTimeInterval = 0
@@ -628,14 +629,33 @@ enum SwipeUpTest {
         lastToggleAt = CACurrentMediaTime()
     }
 
-    /// Single trigger entry from the guest.
+    /// From a guest: only a full-screen front app may
+    /// trigger, so a floating window's bottom edge cannot.
     static func fire() {
+        guard frontIsFullscreen() else { return }
+        open()
+    }
+
+    /// From LC's own window: only with nothing full screen.
+    static func fireFromHost() {
+        guard !frontIsFullscreen() else { return }
+        open()
+    }
+
+    static var canSwipeFromHost: Bool {
+        EntryMode.current == .gesture
+            && !CardSwitcher.shared.isOpen
+            && !frontIsFullscreen()
+            && !RunningApps.shared.liveEntries().isEmpty
+    }
+
+    private static func open() {
         guard EntryMode.current != .strip,
               let manager,
               CACurrentMediaTime() - lastToggleAt > GestureParams.hostValue("cool"),
               UIApplication.shared.applicationState == .active,
               !CardSwitcher.shared.isOpen,
-              frontIsFullscreen()
+              !RunningApps.shared.liveEntries().isEmpty
         else { return }
         notifies += 1
         noteToggle()
@@ -686,11 +706,15 @@ enum SwipeUpTest {
         }
     }
 
+    private static var guestOn: Bool {
+        EntryMode.current == .gesture && frontIsFullscreen()
+    }
+
     private static func postMode() {
         CFNotificationCenterPostNotification(
             CFNotificationCenterGetDarwinNotifyCenter(),
             CFNotificationName(
-                (notificationName + (EntryMode.current == .gesture
+                (notificationName + (guestOn
                     ? ".mode.on" : ".mode.off")) as CFString),
             nil, nil, true)
     }
@@ -701,14 +725,19 @@ enum SwipeUpTest {
         guard installed,
               let scene = UIApplication.shared.connectedScenes.first
                 as? UIWindowScene,
-              let root = scene.windows.first?.rootViewController
+              let window = scene.windows.first,
+              let root = window.rootViewController
         else { return }
+        SwipeUpHost.shared.attach(to: window)
+        // Full-screen app, or LC home with running apps.
         let active = EntryMode.current != .strip
             && !CardSwitcher.shared.isOpen
-            && frontIsFullscreen()
+            && !RunningApps.shared.liveEntries().isEmpty
         deferBottom = active
-        if force || active != lastActive {
+        let guest = guestOn
+        if force || active != lastActive || guest != lastGuestOn {
             lastActive = active
+            lastGuestOn = guest
             root.setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
             postMode()
             refreshDiag()
@@ -785,6 +814,84 @@ enum SwipeUpTest {
     }
 }
 
+/// Host side: swipe up on LC's own screen when no app is
+/// full screen. Same zone as the guest; it overlaps LC's tab
+/// bar, whose taps still pass because nothing is delayed.
+final class SwipeUpHost: NSObject, UIGestureRecognizerDelegate {
+    static let shared = SwipeUpHost()
+    private weak var touch: UITouch?
+    private var fired = false
+
+    func attach(to window: UIWindow) {
+        guard window.gestureRecognizers?.contains(where: {
+            $0.delegate === self
+        }) != true else { return }
+        // No hold timeout: LC's touches are not held back, so
+        // there is no reason to give up on a slow start.
+        let pan = UIPanGestureRecognizer(
+            target: self, action: #selector(handle(_:)))
+        pan.delegate = self
+        pan.maximumNumberOfTouches = 1
+        // Never hold back LC's touches before recognition.
+        pan.delaysTouchesBegan = false
+        pan.delaysTouchesEnded = false
+        window.addGestureRecognizer(pan)
+    }
+
+    func gestureRecognizer(
+        _ g: UIGestureRecognizer, shouldReceive touch: UITouch
+    ) -> Bool {
+        guard SwipeUpTest.canSwipeFromHost,
+              let window = g.view as? UIWindow,
+              touch.location(in: window).y >= window.bounds.height
+                - CGFloat(GestureParams.hostValue("zone"))
+        else { return false }
+        self.touch = touch
+        return true
+    }
+
+    func gestureRecognizer(
+        _ g: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+    ) -> Bool { true }
+
+    func gestureRecognizerShouldBegin(
+        _ g: UIGestureRecognizer) -> Bool {
+        guard let pan = g as? UIPanGestureRecognizer
+        else { return true }
+        let t = pan.translation(in: pan.view)
+        return t.y < 0 && abs(t.y) > abs(t.x)
+            * CGFloat(GestureParams.hostValue("ratio"))
+    }
+
+    @objc private func handle(_ pan: UIPanGestureRecognizer) {
+        if pan.state == .began {
+            fired = false
+            // Stop a list or button from also acting on it.
+            for g in touch?.gestureRecognizers ?? []
+            where g !== pan && g.isEnabled
+                && SwipeUpGuestTarget.isGuestRecognizer(g) {
+                g.isEnabled = false
+                g.isEnabled = true
+            }
+        }
+        let t = pan.translation(in: pan.view)
+        let v = pan.velocity(in: pan.view).y
+        let hit = (pan.state == .changed
+                && t.y < -CGFloat(
+                    GestureParams.effectiveHostValue("dist")))
+            || (pan.state == .ended
+                && (t.y < -CGFloat(
+                        GestureParams.hostValue("fallback"))
+                    || v < -CGFloat(
+                        GestureParams.hostValue("vel"))))
+        if hit, !fired {
+            fired = true
+            SwipeUpTest.fireFromHost()
+        }
+    }
+}
+
 /// Guest side: multitask guest touches go to the guest
 /// process, so the swipe is caught here (this copy runs from
 /// Tweaks/global) and forwarded to the host. One window-level
@@ -850,14 +957,13 @@ enum SwipeUpGuest {
             $0.delegate === SwipeUpGuestTarget.shared
         } ?? false
         guard !exists else { return }
-        let pan = SwipeZonePan(
+        let pan = SwipeUpRecognizer(
             target: SwipeUpGuestTarget.shared,
             action: #selector(SwipeUpGuestTarget.handleZone(_:)))
         pan.delegate = SwipeUpGuestTarget.shared
-        pan.maximumNumberOfTouches = 1
-        pan.cancelsTouchesInView = true
-        pan.delaysTouchesBegan = true
-        pan.delaysTouchesEnded = true
+        pan.onFail = { rec in
+            SwipeUpGuestTarget.shared.noteFailure(rec)
+        }
         window.addGestureRecognizer(pan)
     }
 
@@ -912,85 +1018,50 @@ final class SwipeUpGuestTarget: NSObject,
         return true
     }
 
-    /// Bottom-bar recognizers wait for our verdict (bounded
-    /// by the hold window) so press animations don't play.
-    /// Native tab bars are covered by ancestry; custom bars
-    /// (the low-success case) often attach pan/drag
-    /// recognizers to plain views, so any guest recognizer
-    /// whose view intersects the bottom zone waits too.
-    /// Scroll-view panning is excluded: content scrolling
-    /// must not be held hostage by the swipe verdict.
-    func gestureRecognizer(
-        _ g: UIGestureRecognizer,
-        shouldBeRequiredToFailBy other: UIGestureRecognizer
-    ) -> Bool {
-        guard Self.isGuestRecognizer(other),
-              let otherView = other.view,
-              let window = g.view as? UIWindow,
-              otherView.window === window
-        else { return false }
-        if let scroll = otherView as? UIScrollView,
-           other === scroll.panGestureRecognizer {
-            return false
-        }
-        var v: UIView? = otherView
-        while let view = v {
-            if view is UITabBar || view is UIToolbar
-                || NSStringFromClass(type(of: view))
-                    .contains("TabBar") {
-                return true
-            }
-            v = view.superview
-        }
-        let frame = otherView.convert(otherView.bounds, to: nil)
-        let zoneTop = window.bounds.height - Self.zoneHeight
-        return frame.maxY > zoneTop
-            && frame.minY < window.bounds.height
-    }
-
-    func gestureRecognizerShouldBegin(
-        _ g: UIGestureRecognizer
-    ) -> Bool {
-        guard let pan = g as? UIPanGestureRecognizer
-        else { return true }
-        let t = pan.translation(in: pan.view)
-        return t.y < 0 && abs(t.y) > abs(t.x) * CGFloat(GestureParams.value("ratio"))
-    }
-
-    @objc func handleZone(_ pan: UIPanGestureRecognizer) {
-        let t = pan.translation(in: pan.view)
-        let v = pan.velocity(in: pan.view).y
-        calibPeakVel = min(calibPeakVel, v)
-        if pan.state == .began {
+    @objc func handleZone(_ rec: SwipeUpRecognizer) {
+        calibPeakVel = min(calibPeakVel, rec.peakVelY)
+        if rec.state == .began {
             fired = false
-            stealTouch(from: pan)
+            stealTouch(from: rec)
         }
-        let hit = (pan.state == .changed
-                && t.y < -CGFloat(GestureParams.value("dist"))
-                && abs(t.y) > abs(t.x) * CGFloat(GestureParams.value("ratio")))
-            || (pan.state == .ended
-                && (t.y < -CGFloat(
-                        GestureParams.value("fallback"))
-                    || v < -CGFloat(
-                        GestureParams.value("vel"))))
-        if hit, !fired {
+        // .began means the trigger distance was reached;
+        // .ended without .began means the release fallback
+        // (distance or velocity) judged it a swipe.
+        if (rec.state == .began || rec.state == .ended),
+           !fired {
             fired = true
-            calibFireTravel = -t.y
+            calibFireTravel = -rec.move.y
             CFNotificationCenterPostNotification(
                 CFNotificationCenterGetDarwinNotifyCenter(),
                 CFNotificationName(
                     SwipeUpTest.notificationName as CFString),
                 nil, nil, true)
         }
-        if pan.state == .ended || pan.state == .cancelled {
-            Calibration.send(
-                start: calibStart,
-                travel: fired ? calibFireTravel : -t.y,
-                vel: calibPeakVel,
-                ratio: abs(t.x) > 1
-                    ? abs(t.y) / abs(t.x) : 9,
-                fired: fired)
+        if rec.state == .ended || rec.state == .cancelled {
+            sendSample(rec, fired: fired)
         }
+    }
+
+    /// Failed recognizers never call the action, so the
+    /// calibration sample for a missed swipe comes here.
+    /// Plain bottom-bar taps (no upward travel) are not
+    /// swipe attempts and are not recorded.
+    func noteFailure(_ rec: SwipeUpRecognizer) {
+        guard -rec.move.y >= 4 else { return }
+        calibPeakVel = min(calibPeakVel, rec.peakVelY)
+        sendSample(rec, fired: false)
+    }
+
+    private func sendSample(_ rec: SwipeUpRecognizer,
+                            fired: Bool) {
+        let t = rec.move
+        Calibration.send(
+            start: calibStart,
+            travel: fired ? calibFireTravel : -t.y,
+            vel: calibPeakVel,
+            ratio: abs(t.x) > 1
+                ? abs(t.y) / abs(t.x) : 9,
+            fired: fired)
     }
 
     /// Cancel guest recognizers on this touch so tab bars and
@@ -1024,47 +1095,115 @@ final class SwipeUpGuestTarget: NSObject,
 /// delaysContentTouches) so tab-bar press animations don't
 /// play before the swipe is recognized. Times out to failure,
 /// handing the touch back to the guest.
-final class SwipeZonePan: UIPanGestureRecognizer {
-    var holdWindow: TimeInterval { GestureParams.value("hold") }
-    private var start: CGPoint = .zero
-    private var timeout: DispatchWorkItem?
+/// Observe-only swipe recognizer: touches are never
+/// delayed and no other recognizer waits for a verdict.
+/// The guest app sees the touch normally until the swipe
+/// reaches the trigger distance; only then does this
+/// recognize, which cancels the app's touch
+/// (cancelsTouchesInView) and steals its recognizers.
+/// A slow start no longer voids the touch.
+final class SwipeUpRecognizer: UIGestureRecognizer {
+    var onFail: ((SwipeUpRecognizer) -> Void)?
+    private(set) var move = CGPoint.zero
+    private(set) var peakVelY: CGFloat = 0
+    private var start = CGPoint.zero
+    private var began: TimeInterval = 0
+    private var lastPoint = CGPoint.zero
+    private var lastTime: TimeInterval = 0
+
+    override init(target: Any?, action: Selector?) {
+        super.init(target: target, action: action)
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+        cancelsTouchesInView = true
+    }
+
+    override func canBePrevented(
+        by g: UIGestureRecognizer) -> Bool { false }
+    override func canPrevent(
+        _ g: UIGestureRecognizer) -> Bool { false }
+
+    private func v(_ k: String) -> CGFloat {
+        CGFloat(GestureParams.value(k))
+    }
+    private var upward: Bool {
+        -move.y > abs(move.x) * v("ratio")
+    }
+
+    private func track(_ t: UITouch) {
+        let p = t.location(in: view)
+        move = CGPoint(x: p.x - start.x, y: p.y - start.y)
+        let dt = t.timestamp - lastTime
+        if dt > 0.001 {
+            peakVelY = min(peakVelY,
+                           (p.y - lastPoint.y) / CGFloat(dt))
+        }
+        lastPoint = p
+        lastTime = t.timestamp
+    }
+
+    private func fail() {
+        state = .failed
+        onFail?(self)
+    }
 
     override func touchesBegan(
         _ touches: Set<UITouch>, with event: UIEvent
     ) {
-        super.touchesBegan(touches, with: event)
-        guard state == .possible, let t = touches.first
-        else { return }
+        guard state == .possible,
+              event.touches(for: self)?.count == 1,
+              let t = touches.first
+        else { fail(); return }
         start = t.location(in: view)
-        let work = DispatchWorkItem { [weak self] in
-            guard let self, self.state == .possible
-            else { return }
-            self.state = .failed
-        }
-        timeout = work
-        DispatchQueue.main.asyncAfter(
-            deadline: .now() + holdWindow, execute: work)
+        began = t.timestamp
+        lastPoint = start
+        lastTime = t.timestamp
+        move = .zero
+        peakVelY = 0
     }
 
     override func touchesMoved(
         _ touches: Set<UITouch>, with event: UIEvent
     ) {
-        super.touchesMoved(touches, with: event)
-        guard state == .possible, let t = touches.first
-        else { return }
-        let p = t.location(in: view)
-        let dx = p.x - start.x, dy = p.y - start.y
-        if dy > CGFloat(GestureParams.value("dfail"))
-            || (abs(dx) > CGFloat(
-                    GestureParams.value("hfail"))
-                && abs(dx) > abs(dy)) {
-            state = .failed
+        guard let t = touches.first else { return }
+        track(t)
+        if state != .possible { state = .changed; return }
+        if move.y > v("dfail")
+            || t.timestamp - began > 0.4
+            || (abs(move.x) > v("hfail")
+                && abs(move.x) > abs(move.y)) {
+            fail()
+        } else if -move.y >= v("dist"), upward {
+            state = .began
         }
+    }
+
+    override func touchesEnded(
+        _ touches: Set<UITouch>, with event: UIEvent
+    ) {
+        guard state == .possible, let t = touches.first
+        else { state = .ended; return }
+        track(t)
+        // Instantaneous release velocity from the last two
+        // samples, not the whole-swipe average.
+        if upward,
+           -move.y >= v("fallback") || -peakVelY > v("vel") {
+            state = .ended
+        } else {
+            fail()
+        }
+    }
+
+    override func touchesCancelled(
+        _ touches: Set<UITouch>, with event: UIEvent
+    ) {
+        if state == .possible { fail() }
+        else { state = .cancelled }
     }
 
     override func reset() {
         super.reset()
-        timeout?.cancel()
-        timeout = nil
+        move = .zero
+        peakVelY = 0
     }
 }

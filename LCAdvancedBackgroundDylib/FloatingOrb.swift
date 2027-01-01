@@ -597,36 +597,22 @@ final class FloatingOrb: NSObject {
         wheelItem.alignment = .center
         presetRow.addArrangedSubview(wheelItem)
         stack.addArrangedSubview(presetRow)
-        let entrySeg = GlassTabSwitch(
-            items: [L10n.entryStrip, L10n.entryGesture],
-            selected: EntryMode.current.rawValue)
-        entrySeg.onChange = { [weak self] index in
-            guard let self else { return }
-            EntryMode.current = EntryMode(
-                rawValue: index) ?? .strip
-            SwipeUpTest.refresh(force: true)
-            if EntryMode.current == .gesture {
-                self.closePanel()
-            }
-            self.refresh()
-        }
-        let styleSeg = GlassTabSwitch(
-            items: [L10n.cardStandard, L10n.cardStack],
-            selected: CardStyle.current.rawValue)
-        styleSeg.onChange = { index in
-            CardStyle.current = CardStyle(
-                rawValue: index) ?? .standard
-            CardSwitcher.shared.applyCardStyle()
-        }
-        // The two switches sit below and outside the glass
-        // card: nested inside it, iOS drops the native
-        // segmented control to a flat grey fill instead of
-        // liquid glass.
-        let controls = UIStackView(
-            arrangedSubviews: [entrySeg, styleSeg])
-        controls.axis = .vertical
-        controls.spacing = 8
-        controls.distribution = .fillEqually
+        let controls = makeSwitches(
+            onEntry: { [weak self] index in
+                guard let self else { return }
+                EntryMode.current = EntryMode(
+                    rawValue: index) ?? .strip
+                SwipeUpTest.refresh(force: true)
+                if EntryMode.current == .gesture {
+                    self.closePanel()
+                }
+                self.refresh()
+            },
+            onStyle: { index in
+                CardStyle.current = CardStyle(
+                    rawValue: index) ?? .standard
+                CardSwitcher.shared.applyCardStyle()
+            })
         stack.setCustomSpacing(8, after: presetRow)
         // Auto-hide settings at the bottom of the box.
         stack.addArrangedSubview(makeAutoHideSection(
@@ -652,7 +638,7 @@ final class FloatingOrb: NSObject {
         vc.view.addSubview(group)
         // Card height adapts to its content (auto-hide
         // expansion included); the external tab switches
-        // (56 + 8 + 56) hang below it. The group keeps
+        // (44 + 8 + 44) hang below it. The group keeps
         // card and switches centered together.
         relayoutPanel = { [weak vc, weak group, weak card,
                            weak stack, weak controls] in
@@ -666,7 +652,7 @@ final class FloatingOrb: NSObject {
                        height: UIView.layoutFittingCompressedSize.height),
                 withHorizontalFittingPriority: .required,
                 verticalFittingPriority: .fittingSizeLevel)
-            let controlsHeight: CGFloat = 120
+            let controlsHeight: CGFloat = 96
             let gap: CGFloat = 8
             let maxCardHeight = max(
                 160, size.height - 40 - gap - controlsHeight)
@@ -871,23 +857,24 @@ final class FloatingOrb: NSObject {
         // card (added to the group, not the card stack):
         // nested inside glass, iOS renders the native
         // segmented control as flat grey, not liquid glass.
-        let entrySeg = GlassTabSwitch(
-            items: [L10n.entryStrip, L10n.entryGesture],
-            selected: EntryMode.current.rawValue)
-        let styleSeg = GlassTabSwitch(
-            items: [L10n.cardStandard, L10n.cardStack],
-            selected: CardStyle.current.rawValue)
-        styleSeg.onChange = { index in
-            CardStyle.current = CardStyle(
-                rawValue: index) ?? .standard
-            CardSwitcher.shared.applyCardStyle()
-        }
-
-        let controls = UIStackView(
-            arrangedSubviews: [entrySeg, styleSeg])
-        controls.axis = .vertical
-        controls.spacing = 8
-        controls.distribution = .fillEqually
+        let controls = makeSwitches(
+            onEntry: { [weak self] index in
+                guard let self else { return }
+                EntryMode.current = EntryMode(
+                    rawValue: index) ?? .strip
+                SwipeUpTest.refresh(force: true)
+                self.refresh()
+                // Rebuild the whole panel for the new mode;
+                // the card height adapts to the new content.
+                // (In-place section swapping corrupted the
+                // layout on device.)
+                self.showSettingsPanel()
+            },
+            onStyle: { index in
+                CardStyle.current = CardStyle(
+                    rawValue: index) ?? .standard
+                CardSwitcher.shared.applyCardStyle()
+            })
         group.addSubview(controls)
 
         let relayout = { [weak vc, weak group, weak card,
@@ -911,7 +898,7 @@ final class FloatingOrb: NSObject {
             // only clamps when the screen is too short, in
             // which case the card content scrolls. The
             // external switches hang below the card.
-            let controlsHeight: CGFloat = 120
+            let controlsHeight: CGFloat = 96
             let gap: CGFloat = 8
             let maxCardHeight = max(
                 120, s.height - 40 - gap - controlsHeight)
@@ -983,18 +970,6 @@ final class FloatingOrb: NSObject {
         stripSection.isHidden = EntryMode.current != .strip
         gestureSection.isHidden =
             EntryMode.current != .gesture
-        entrySeg.onChange = { [weak self] index in
-            guard let self else { return }
-            EntryMode.current = EntryMode(
-                rawValue: index) ?? .strip
-            SwipeUpTest.refresh(force: true)
-            self.refresh()
-            // Rebuild the whole panel for the new mode;
-            // the card height adapts to the new content.
-            // (In-place section swapping corrupted the
-            // layout on device.)
-            self.showSettingsPanel()
-        }
         relayout()
         panelWindow.rootViewController = vc
         panelWindow.isHidden = false
@@ -1065,6 +1040,28 @@ final class FloatingOrb: NSObject {
         }
     }
 
+    /// Both settings panels share the same two switches
+    /// below the glass card: entry mode and card style.
+    private func makeSwitches(
+        onEntry: @escaping (Int) -> Void,
+        onStyle: @escaping (Int) -> Void
+    ) -> UIStackView {
+        let entrySeg = GlassSwitch(
+            items: [L10n.entryStrip, L10n.entryGesture],
+            selected: EntryMode.current.rawValue)
+        entrySeg.onChange = onEntry
+        let styleSeg = GlassSwitch(
+            items: [L10n.cardStandard, L10n.cardStack],
+            selected: CardStyle.current.rawValue)
+        styleSeg.onChange = onStyle
+        let controls = UIStackView(
+            arrangedSubviews: [entrySeg, styleSeg])
+        controls.axis = .vertical
+        controls.spacing = 8
+        controls.distribution = .fillEqually
+        return controls
+    }
+
     static func makeGlass(radius: CGFloat) -> UIVisualEffectView {
         let v: UIVisualEffectView
         if #available(iOS 26.0, *) {
@@ -1106,103 +1103,138 @@ final class FloatingOrb: NSObject {
 /// labels clipped at the bottom. So the bar keeps its
 /// native 188x64 size and is scaled horizontally to
 /// the settings-box width (280/320pt), making the
-/// visible pill exactly box-width; the title labels
-/// are counter-scaled so the text itself is not
-/// stretched. The switch slot is 56pt (the pill's
-/// height at native size), so the 8pt gaps around it
-/// are the visible gaps.
-final class GlassTabSwitch: UIView, UITabBarDelegate {
+//// Self-drawn two-way switch below the settings glass
+/// card: a plain tertiary-fill track (no glass, so no
+/// glass-in-glass downgrade) with only the selected
+/// thumb in liquid glass. Width and height are free and
+/// the text is never stretched, unlike a standalone
+/// UITabBar whose pill is content-sized (~188pt) and
+/// had to be scaled horizontally to fit the card width.
+final class GlassSwitch: UIView {
     var onChange: ((Int) -> Void)?
-    private let tabBar = UITabBar()
     private(set) var selectedIndex: Int
-    private let itemCount: Int
-    private static let nativeWidth: CGFloat = 188
-    private static let nativeHeight: CGFloat = 64
+    private let labels: [UILabel]
+    private let thumb: UIVisualEffectView
+    private var dragStartX: CGFloat = 0
+    private var dragStartCenter: CGFloat = 0
 
     init(items: [String], selected: Int) {
-        itemCount = max(items.count, 1)
         selectedIndex = min(max(selected, 0),
                             max(items.count - 1, 0))
+        labels = items.map { title in
+            let label = UILabel()
+            label.text = title
+            label.textAlignment = .center
+            label.font = .systemFont(ofSize: 14)
+            label.isUserInteractionEnabled = false
+            return label
+        }
+        thumb = FloatingOrb.makeGlass(radius: 22)
+        if #available(iOS 26.0, *),
+           let glass = thumb.effect as? UIGlassEffect {
+            glass.isInteractive = true
+        }
         super.init(frame: .zero)
-        clipsToBounds = false
-        tabBar.delegate = self
-        // Text only, no icons, native title size: a
-        // custom font is ignored by the liquid-glass
-        // bar and only risks clipping.
-        tabBar.items = items.enumerated().map { index, title in
-            UITabBarItem(title: title, image: nil, tag: index)
-        }
-        tabBar.itemPositioning = .centered
-        tabBar.itemWidth = Self.nativeWidth / CGFloat(itemCount)
-        tabBar.itemSpacing = 0
-        if !items.isEmpty {
-            tabBar.selectedItem = tabBar.items?[selectedIndex]
-        }
-        // Leave the bar appearance fully native so the
-        // system liquid-glass pill renders; only the
-        // selected tint follows the label color.
-        tabBar.tintColor = .label
-        tabBar.unselectedItemTintColor = .secondaryLabel
-        addSubview(tabBar)
-        tabBar.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            tabBar.centerXAnchor.constraint(
-                equalTo: centerXAnchor),
-            tabBar.centerYAnchor.constraint(
-                equalTo: centerYAnchor),
-            tabBar.widthAnchor.constraint(
-                equalToConstant: Self.nativeWidth),
-            tabBar.heightAnchor.constraint(
-                equalToConstant: Self.nativeHeight),
-        ])
+        backgroundColor = .tertiarySystemFill
+        layer.cornerRadius = 22
+        layer.cornerCurve = .continuous
+        thumb.isUserInteractionEnabled = false
+        addSubview(thumb)
+        labels.forEach { addSubview($0) }
+        let pan = UIPanGestureRecognizer(
+            target: self, action: #selector(dragged(_:)))
+        addGestureRecognizer(pan)
+        let tap = UITapGestureRecognizer(
+            target: self, action: #selector(tapped(_:)))
+        addGestureRecognizer(tap)
+        render(animated: false)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
     override var intrinsicContentSize: CGSize {
-        CGSize(width: UIView.noIntrinsicMetric, height: 56)
+        CGSize(width: UIView.noIntrinsicMetric, height: 44)
+    }
+
+    private var segmentWidth: CGFloat {
+        bounds.width / CGFloat(max(labels.count, 1))
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        guard bounds.width > 0 else { return }
-        let scale = bounds.width / Self.nativeWidth
-        tabBar.transform = CGAffineTransform(
-            scaleX: scale, y: 1)
-        counterScaleLabels(scale)
+        for (i, label) in labels.enumerated() {
+            label.frame = CGRect(
+                x: segmentWidth * CGFloat(i), y: 0,
+                width: segmentWidth, height: bounds.height)
+        }
+        if bounds.width > 0 { render(animated: false) }
     }
 
-    /// Undo the horizontal stretch on the title labels
-    /// (the bar keeps two copies of each title).
-    private func counterScaleLabels(_ scale: CGFloat) {
-        guard scale > 0 else { return }
-        var stack = tabBar.subviews
-        while let view = stack.popLast() {
-            if view is UILabel {
-                view.transform = CGAffineTransform(
-                    scaleX: 1 / scale, y: 1)
+    private func render(animated: Bool) {
+        let target = CGRect(
+            x: segmentWidth * CGFloat(selectedIndex) + 2,
+            y: 2, width: segmentWidth - 4,
+            height: bounds.height - 4)
+        let apply = { [self] in
+            thumb.frame = target
+            for (i, label) in labels.enumerated() {
+                let on = i == selectedIndex
+                label.font = .systemFont(
+                    ofSize: 14,
+                    weight: on ? .semibold : .regular)
+                label.textColor = on
+                    ? .label : .secondaryLabel
             }
-            stack.append(contentsOf: view.subviews)
+        }
+        if animated {
+            UIView.animate(
+                withDuration: 0.32, delay: 0,
+                usingSpringWithDamping: 0.82,
+                initialSpringVelocity: 0,
+                options: [.allowUserInteraction],
+                animations: apply)
+        } else {
+            apply()
         }
     }
 
-    func tabBar(_ tabBar: UITabBar,
-                didSelect item: UITabBarItem) {
-        guard item.tag != selectedIndex else { return }
-        selectedIndex = item.tag
-        onChange?(item.tag)
-        // Selection may rebuild the title labels.
-        DispatchQueue.main.async { [weak self] in
-            guard let self, self.bounds.width > 0 else {
-                return
-            }
-            self.counterScaleLabels(
-                self.bounds.width / Self.nativeWidth)
+    private func select(_ index: Int) {
+        let clamped = min(max(index, 0), labels.count - 1)
+        guard clamped != selectedIndex else {
+            render(animated: true)
+            return
+        }
+        selectedIndex = clamped
+        render(animated: true)
+        onChange?(clamped)
+    }
+
+    @objc private func tapped(_ tap: UITapGestureRecognizer) {
+        guard segmentWidth > 0 else { return }
+        select(Int(tap.location(in: self).x / segmentWidth))
+    }
+
+    @objc private func dragged(_ pan: UIPanGestureRecognizer) {
+        guard segmentWidth > 0 else { return }
+        switch pan.state {
+        case .began:
+            dragStartX = pan.location(in: self).x
+            dragStartCenter = thumb.center.x
+        case .changed:
+            let half = segmentWidth / 2
+            thumb.center.x = min(
+                max(dragStartCenter
+                    + pan.location(in: self).x - dragStartX,
+                    half),
+                bounds.width - half)
+        case .ended, .cancelled:
+            select(Int(thumb.center.x / segmentWidth))
+        default:
+            break
         }
     }
 }
-
 
 final class StripViewController: UIViewController {
     override func viewWillTransition(

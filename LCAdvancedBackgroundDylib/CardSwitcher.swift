@@ -197,12 +197,20 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         // zero and every card got the side scale, so cards
         // looked equal-sized until the first swipe.
         viewController.view.layoutIfNeeded()
+        // Decide the resting page before the first frame, so
+        // the stack never centres first and then shifts.
+        let focus = frontEntryIndex()
+        let hasFront = entries.indices.contains(focus)
+            && (entries[focus].view.map {
+                !$0.isHidden && Self.isMaximized($0)
+            } ?? false)
+        let yields = CardStyle.current == .iosStack
+            && !UIAccessibility.isReduceMotionEnabled
+            && hasFront && focus > 0 && cards.count > 1
         if !cards.isEmpty {
-            // Focus the actual front full-screen card in
-            // both styles (registry recency is not z-order:
-            // the front app may not be the most recent).
             scrollView?.contentOffset = CGPoint(
-                x: CGFloat(frontEntryIndex()) * pageStride, y: 0)
+                x: CGFloat(yields ? focus - 1 : focus)
+                    * pageStride, y: 0)
         }
         updateScrollEffects()
         viewController.view.alpha = 0
@@ -219,7 +227,9 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                 // rise offset on top of visible cards.
                 let base = card.transform
                 let targetAlpha = card.alpha
-                guard targetAlpha > 0.01 else { continue }
+                // The hero stands in for the front card.
+                guard targetAlpha > 0.01,
+                      !(hasFront && i == focus) else { continue }
                 let order = CardStyle.current == .iosStack
                     ? (count - 1 - i) : i
                 card.alpha = 0
@@ -235,15 +245,8 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                     card.transform = base
                 }
             }
-            if let front = RunningApps.shared.liveEntries()
-                .first(where: {
-                    $0.view.map {
-                        !$0.isHidden && Self.isMaximized($0)
-                    } ?? false
-                }),
-               let card = cards.first(where: {
-                   $0.entryUUID == front.uuid
-               }),
+            if hasFront, cards.indices.contains(focus),
+               case let card = cards[focus],
                let hero = card.innerView.snapshotView(
                    afterScreenUpdates: false) {
                 let target = card.innerView.convert(
@@ -253,6 +256,8 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                 hero.clipsToBounds = true
                 hero.alpha = 0
                 viewController.view.addSubview(hero)
+                // No second copy at the destination mid-flight.
+                card.alpha = 0
                 UIView.animate(withDuration: 0.15) {
                     hero.alpha = 1
                 }
@@ -267,43 +272,9 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                         hero.layer.cornerRadius =
                             62 * 0.685
                     }, completion: { _ in
+                        card.alpha = 1
                         hero.removeFromSuperview()
                     })
-            }
-        }
-        // Stack entry from a full-screen app: yield one
-        // full page after the entrance and stay there, so
-        // the previous card is centred and the app just
-        // left sits on the right exposed by ~116pt (the
-        // adjusted right-hand reveal). This is the same
-        // resting position as manually swiping to the
-        // previous card and releasing; a fractional yield
-        // also made the centred card read as a side card
-        // for swipe-close refill.
-        if CardStyle.current == .iosStack,
-           !UIAccessibility.isReduceMotionEnabled,
-           cards.count > 1 {
-            let focus = frontEntryIndex()
-            let hasFront = entries.indices.contains(focus)
-                && (entries[focus].view.map {
-                    !$0.isHidden && Self.isMaximized($0)
-                } ?? false)
-            if focus > 0, hasFront {
-                DispatchQueue.main.asyncAfter(
-                    deadline: .now() + 0.45) { [weak self] in
-                    guard let self, self.isOpen,
-                          self.snapLink == nil,
-                          focus < self.cards.count,
-                          let scrollView = self.scrollView
-                    else { return }
-                    let stride = self.pageStride
-                    let yielded = CGFloat(focus - 1)
-                        * stride
-                    guard abs(scrollView.contentOffset.x
-                        - CGFloat(focus) * stride) < 2
-                    else { return }
-                    self.snap(to: yielded, velocity: 0)
-                }
             }
         }
     }
@@ -1422,13 +1393,29 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                                  centerY: CGFloat,
                                  transform: CGAffineTransform,
                                  alpha: CGFloat)] = [:]
-        if isStack {
-            for card in cards
-            where card.entryUUID != entry.uuid
-                && !card.isHidden {
-                oldVisual[card.entryUUID] = (
-                    card.center.x - oldOffsetX,
-                    card.center.y, card.transform, card.alpha)
+        for card in cards
+        where card.entryUUID != entry.uuid && !card.isHidden {
+            oldVisual[card.entryUUID] = (
+                card.center.x - oldOffsetX,
+                card.center.y, card.transform, card.alpha)
+        }
+        // Detach from `cards` only: rebuildCards leaves it in
+        // place, with the same superview and zPosition.
+        let leaving = cards.first { $0.entryUUID == entry.uuid }
+        if let leaving {
+            cards.removeAll { $0 === leaving }
+            leaving.isUserInteractionEnabled = false
+            UIView.animate(
+                withDuration: 0.22, delay: 0,
+                options: .curveEaseIn,
+                animations: { leaving.animateUpAndOut() },
+                completion: { _ in leaving.removeFromSuperview() })
+        }
+        // Keep it still on screen when the offset changes.
+        defer {
+            if let scrollView {
+                leaving?.center.x +=
+                    scrollView.contentOffset.x - oldOffsetX
             }
         }
         terminate(entry)
@@ -1438,8 +1425,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             return
         }
         rebuildCards()
-        guard isStack, let scrollView, !cards.isEmpty
-        else { return }
+        guard let scrollView, !cards.isEmpty else { return }
         // Refill target: closing the focused card takes
         // the left neighbour, except when two cards remain
         // (right neighbour) or one remains (centred,
@@ -1459,8 +1445,11 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             target = max(closedIndex - 1, 0)
         }
         stopSnap()
-        scrollView.contentOffset = CGPoint(
-            x: CGFloat(target) * stride, y: 0)
+        // Flat keeps the offset rebuildCards restored.
+        if isStack {
+            scrollView.contentOffset = CGPoint(
+                x: CGFloat(target) * stride, y: 0)
+        }
         updateScrollEffects()
         // Start each surviving card where it was on screen,
         // then spring to the refilled layout. Cards that
@@ -1907,11 +1896,8 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
     }
 
     private func animateOutAndClose() {
-        UIView.animate(withDuration: 0.25, animations: {
-            self.animateUpAndOut()
-        }, completion: { _ in
-            self.onClose?()
-        })
+        // close() animates this card away itself.
+        onClose?()
     }
 
     override func gestureRecognizerShouldBegin(
