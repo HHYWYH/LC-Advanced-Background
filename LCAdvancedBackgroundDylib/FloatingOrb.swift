@@ -1146,23 +1146,6 @@ final class FloatingOrb: NSObject {
         return nil
     }
 }
-
-
-/// Two-choice switch backed by a real UITabBar: on
-/// iOS 26+ the tab bar is the control the system gives
-/// the floating liquid-glass pill, which a segmented
-/// control only gets while interacting.
-///
-/// Geometry, measured on device: a standalone two-item
-/// text-only bar draws its pill at its content size
-/// (~188pt wide) centred in whatever frame it is given;
-/// itemWidth/itemPositioning do not stretch the pill,
-/// and a 50pt frame squeezes it to ~35pt with the
-/// labels clipped at the bottom. So the bar keeps its
-/// native 188x64 size and is scaled horizontally to
-/// the settings-box width (280/320pt), making the
-/
-
 final class StripViewController: UIViewController {
     override func viewWillTransition(
         to size: CGSize,
