@@ -553,7 +553,7 @@ final class FloatingOrb: NSObject {
             equalToConstant: 30).isActive = true
         wheel.layer.cornerRadius = 15
         wheel.clipsToBounds = true
-        wheel.backgroundColor = .black
+        wheel.backgroundColor = .clear
         wheel.layer.borderColor = UIColor.white
             .withAlphaComponent(0.5).cgColor
         wheel.accessibilityLabel = L10n.tintButtons
@@ -562,7 +562,7 @@ final class FloatingOrb: NSObject {
         // as base64 since the dylib has no asset bundle.
         let wheelImage = UIImageView(image: UIImage(
             data: Data(base64Encoded:
-            + "iVBORw0KGgoAAAANSUhEUgAAAFoAAABaCAYAAAA4qEECAAAm90lEQVR42s19a6yt"
+            "iVBORw0KGgoAAAANSUhEUgAAAFoAAABaCAYAAAA4qEECAAAm90lEQVR42s19a6yt"
             + "11XdmHOtfc592/H1tWM7tvMgxA4OAdTgQAKNVNSUNi2vVhWlrVpRgVSEVPVHpVYV"
             + "rVq1QqK/+UX/QKWqSFAICvQRStKgpIXEJaEBOSEhie3Ejp34Ps/Zj2/N0R9zzrXW"
             + "Prap3+Bo55yzz+OeM77xjTnma20hiVf/v/w35cSzDYsdYWtH2HDN43aEtR1j0xZs"
@@ -786,9 +786,8 @@ final class FloatingOrb: NSObject {
         let render = { [weak wheel, weak wheelImage,
                         weak wheelGlass] in
             let on = isOn()
-            wheelImage?.isHidden = !on
-            wheelGlass?.contentView.backgroundColor = on
-                ? .clear : UIColor.black.withAlphaComponent(0.85)
+            wheelImage?.alpha = on ? 1 : 0.45
+            wheelGlass?.contentView.backgroundColor = .clear
             wheel?.layer.borderWidth = on ? 0 : 1
             wheel?.accessibilityTraits = on
                 ? [.button, .selected] : .button
@@ -954,9 +953,13 @@ final class FloatingOrb: NSObject {
                     let v = String(format: "%g", Double(slider.value))
                     switch def.key {
                     case "hideDelay":
-                        label.text = L10n.isChinese
-                            ? "隐藏延时 \(v) 秒"
-                            : "Hide Delay \(v) s"
+                        label.text = slider.value == 0
+                            ? (L10n.isChinese
+                                ? "隐藏延时: 始终隐藏"
+                                : "Hide Delay: Always")
+                            : (L10n.isChinese
+                                ? "隐藏延时 \(v) 秒"
+                                : "Hide Delay \(v) s")
                     case "hideW":
                         label.text = L10n.isChinese
                             ? "隐藏触摸区域宽度: \(v) pt"
@@ -970,8 +973,14 @@ final class FloatingOrb: NSObject {
                 render()
                 slider.addAction(UIAction { [weak slider] _ in
                     guard let slider else { return }
-                    let snapped = (Double(slider.value) / def.step)
+                    var snapped = (Double(slider.value) / def.step)
                         .rounded() * def.step
+                    // Hide delay: 0 = always hidden, the
+                    // next step up is 1s (0.5s is useless).
+                    if def.key == "hideDelay",
+                       snapped > 0, snapped < 1 {
+                        snapped = slider.value > 0.25 ? 1 : 0
+                    }
                     slider.value = Float(snapped)
                     GestureParams.setHostValue(def.key, snapped)
                     render()
@@ -1225,11 +1234,8 @@ final class FloatingOrb: NSObject {
     }
 
     @objc private func tapped() {
-        if autoHidden,
-           GestureParams.hostValue("hideDelay") > 0 {
-            touchInteract()
-            return
-        }
+        // Hidden strip: tap opens the cards directly,
+        // no restore-first step.
         touchInteract()
         // While the settings panel is open, tapping the strip
         // closes it instead of opening the switcher.

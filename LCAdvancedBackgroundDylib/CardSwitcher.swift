@@ -1039,9 +1039,28 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                 + (nav.rightBarButtonItems ?? [])
             let tintOn = UserDefaults.standard.object(
                 forKey: StripKey.tintButtons) as? Bool ?? true
-            let base = tintOn
-                ? (icon.map { tint(for: $0, name: entry.name) } ?? .label)
-                : .black
+            let iconTint = icon.map {
+                tint(for: $0, name: entry.name)
+            } ?? .label
+            // Tint off: low-saturation version of the icon
+            // colour instead of pure black/white.
+            let base: UIColor
+            if tintOn {
+                base = iconTint
+            } else {
+                var h: CGFloat = 0, sat: CGFloat = 0
+                var bri: CGFloat = 0, alp: CGFloat = 0
+                if iconTint.getHue(&h, saturation: &sat,
+                                   brightness: &bri,
+                                   alpha: &alp) {
+                    base = UIColor(hue: h,
+                                   saturation: sat * 0.35,
+                                   brightness: bri,
+                                   alpha: 1)
+                } else {
+                    base = .secondaryLabel
+                }
+            }
             let color = base.resolvedColor(
                 with: (controller as? UIViewController)?.traitCollection ?? .current)
             for item in items {
