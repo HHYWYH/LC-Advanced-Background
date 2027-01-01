@@ -53,6 +53,8 @@ LC 打不开或卸载时：用「文件」App 删除 `Documents/Tweaks`（含 `U
 
 - [EnderMinecraft 的 iPadOS 风格变体](https://github.com/EnderMinecraft/LC-Advanced-Background)：小窗顶栏改为 iPadOS 式红黄绿三色点 + 居中标题，由作者自行维护。基于较早版本，可能不含主线最新修复；主线不提供支持。
 
+> ⭐ 如果这个插件对你有帮助，欢迎点个 Star，这是我持续更新和优化的动力。
+
 ---
 
 # LC Advanced Background (English)
@@ -94,6 +96,8 @@ If LiveContainer won't open, or to uninstall: delete the dylib from `Documents/T
 ## Community Variants
 
 - [EnderMinecraft's iPadOS-style variant](https://github.com/EnderMinecraft/LC-Advanced-Background): floating-window bar with iPadOS-style traffic-light controls and a centered title, maintained by its author. Based on an earlier version and may not include the latest mainline fixes; not supported by the mainline.
+
+> ⭐ If this plugin helps you, a Star would be much appreciated — it's what keeps me updating and improving it.
 
 ## Star History
 
