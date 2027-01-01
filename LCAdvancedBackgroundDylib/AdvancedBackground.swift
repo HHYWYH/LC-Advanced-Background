@@ -625,14 +625,25 @@ enum SwipeUpTest {
         return CardSwitcher.isMaximized(front)
     }
 
+    /// Any visible full-screen app, even under a floating
+    /// window: swipe-up from that app must still work.
+    static func anyFullscreen() -> Bool {
+        RunningApps.shared.liveEntries().contains { e in
+            guard let v = e.view, !v.isHidden,
+                  v.alpha > 0.01, v.window != nil
+            else { return false }
+            return CardSwitcher.isMaximized(v)
+        }
+    }
+
     static func noteToggle() {
         lastToggleAt = CACurrentMediaTime()
     }
 
-    /// From a guest: only a full-screen front app may
-    /// trigger, so a floating window's bottom edge cannot.
+    /// From a guest: a visible full-screen app must exist
+    /// (a floating window on top does not block it).
     static func fire() {
-        guard frontIsFullscreen() else { return }
+        guard anyFullscreen() else { return }
         open()
     }
 
@@ -694,7 +705,7 @@ enum SwipeUpTest {
     }
 
     private static var guestOn: Bool {
-        EntryMode.current == .gesture && frontIsFullscreen()
+        EntryMode.current == .gesture && anyFullscreen()
     }
 
     private static func postMode() {
@@ -718,7 +729,7 @@ enum SwipeUpTest {
         // screen is never intercepted.
         let active = EntryMode.current != .strip
             && !CardSwitcher.shared.isOpen
-            && frontIsFullscreen()
+            && anyFullscreen()
         deferBottom = active
         let guest = guestOn
         if force || active != lastActive || guest != lastGuestOn {
