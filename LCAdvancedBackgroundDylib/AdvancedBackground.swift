@@ -640,10 +640,29 @@ enum SwipeUpTest {
         lastToggleAt = CACurrentMediaTime()
     }
 
-    /// From a guest: a visible full-screen app must exist
-    /// (a floating window on top does not block it).
+    /// From a guest: the sending app (its container UUID,
+    /// written to the app group just before posting) must
+    /// itself be visible and full-screen, so a floating
+    /// window on top does not block the app beneath, and
+    /// swiping inside the floating window cannot trigger.
     static func fire() {
-        guard anyFullscreen() else { return }
+        if let group = ThumbnailStore.appGroupPath(),
+           let uuid = try? String(
+               contentsOf: group.appendingPathComponent(
+                   "lcab-swipe-src.txt"), encoding: .utf8),
+           !uuid.isEmpty {
+            let senderFullscreen =
+                RunningApps.shared.liveEntries().contains { e in
+                    guard e.uuid == uuid, let v = e.view,
+                          !v.isHidden, v.alpha > 0.01,
+                          v.window != nil
+                    else { return false }
+                    return CardSwitcher.isMaximized(v)
+                }
+            guard senderFullscreen else { return }
+        } else {
+            guard frontIsFullscreen() else { return }
+        }
         open()
     }
 
@@ -985,6 +1004,16 @@ final class SwipeUpGuestTarget: NSObject,
         if hit, !fired {
             fired = true
             calibFireTravel = -t.y
+            // Tell the host which app sent this: our
+            // container UUID is the last HOME component.
+            if let group = ThumbnailStore.appGroupPath() {
+                let uuid = URL(fileURLWithPath:
+                    NSHomeDirectory()).lastPathComponent
+                try? uuid.write(
+                    to: group.appendingPathComponent(
+                        "lcab-swipe-src.txt"),
+                    atomically: true, encoding: .utf8)
+            }
             CFNotificationCenterPostNotification(
                 CFNotificationCenterGetDarwinNotifyCenter(),
                 CFNotificationName(
