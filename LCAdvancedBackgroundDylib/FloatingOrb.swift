@@ -1247,9 +1247,12 @@ final class FloatingOrb: NSObject {
         let gestureSection = UIStackView()
         gestureSection.axis = .vertical
         gestureSection.spacing = 10
+        // Tint row is shared by both modes: one instance
+        // above the sections, so switching entry mode only
+        // animates the row below it.
+        stack.addArrangedSubview(makeTintRow())
         stack.addArrangedSubview(stripSection)
         stack.addArrangedSubview(gestureSection)
-        stripSection.addArrangedSubview(makeTintRow())
         stripSection.addArrangedSubview(
             makeAutoHideSection(relayout: {
                 UIView.animate(withDuration: 0.28) {
@@ -1291,7 +1294,6 @@ final class FloatingOrb: NSObject {
                 }
             }, for: .valueChanged)
             tuneRow.addArrangedSubview(tuneSwitch)
-            gestureSection.addArrangedSubview(makeTintRow())
             gestureSection.addArrangedSubview(tuneRow)
 
         }
