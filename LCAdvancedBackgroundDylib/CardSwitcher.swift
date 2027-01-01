@@ -1405,6 +1405,13 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         if let leaving {
             cards.removeAll { $0 === leaving }
             leaving.isUserInteractionEnabled = false
+            // Stay in its own layer while flying out: the
+            // refill cards are rebuilt after it, so at the
+            // same zPosition they would cover it and it
+            // would look pinned to the bottom layer. Half
+            // a step up keeps it above its own layer and
+            // below the next one.
+            leaving.layer.zPosition += 0.5
             UIView.animate(
                 withDuration: 0.22, delay: 0,
                 options: .curveEaseIn,

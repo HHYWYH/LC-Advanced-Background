@@ -39,7 +39,7 @@ enum GestureParams {
 
     static let defs: [Def] = [
         Def(key: "zone", zh: "触发区高度 pt",
-            en: "Zone height pt", def: 96, lo: 34, hi: 100,
+            en: "Zone height pt", def: 64, lo: 34, hi: 100,
             step: 2, group: 0),
         Def(key: "dist", zh: "触发距离 pt",
             en: "Trigger distance pt", def: 20, lo: 10, hi: 50,
@@ -123,11 +123,9 @@ enum GestureParams {
     }
 
     static func publishAll() {
-        // Build 53: zone default 64 -> 96 so a swipe can
-        // start on the lower half of a custom bottom bar.
-        // A stored value from the old parameter panel
-        // would override the new default and there is no
-        // slider anymore, so clear it once.
+        // A stored zone value from the old parameter
+        // panel would override the default and there is
+        // no slider anymore, so clear it once.
         let migrated = "LCAB.zoneMigrated53"
         if !UserDefaults.standard.bool(forKey: migrated) {
             UserDefaults.standard.removeObject(
