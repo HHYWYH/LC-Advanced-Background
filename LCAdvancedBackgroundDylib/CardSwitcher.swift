@@ -554,6 +554,11 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             for (index, card) in cards.enumerated() {
                 let p = CGFloat(index) - offset
                 card.isHidden = p < -3 || p > 2
+                if p >= -3 && p <= 2 {
+                    card.loadThumbnailIfNeeded()
+                } else {
+                    card.unloadThumbnail()
+                }
                 guard !card.isHidden else { continue }
                 let scale = 0.685 + 0.0105 * p
                 let baseX = (113 + 88 * exp(1.0155 * p))
@@ -593,6 +598,11 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         for (index, card) in cards.enumerated() {
             let p = CGFloat(index) - offset
             card.isHidden = abs(p) > 3
+            if abs(p) <= 3 {
+                card.loadThumbnailIfNeeded()
+            } else {
+                card.unloadThumbnail()
+            }
             guard !card.isHidden else { continue }
             let progress = min(abs(p), 1)
             card.center = CGPoint(
@@ -1682,6 +1692,8 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
     private let dimView = UIView()
     static var snapshots: [String: UIView] = [:]
     private var snapshot: UIView?
+    private var thumbLoaded = false
+    private var thumbLoading = false
     private let gradientLayer = CAGradientLayer()
 
     init(entry: RunningAppEntry) {
@@ -1780,7 +1792,13 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
             }
         }
 
-        reloadThumbnail()
+        // Synchronous cache hit only; async decode is
+        // deferred until the card is near the focus, so
+        // far cards hold no full-size bitmap.
+        if let cached = ThumbnailStore.cachedImage(
+            uuid: entry.uuid) {
+            applyThumbnail(cached)
+        }
         addGestureRecognizer(UITapGestureRecognizer(
             target: self, action: #selector(cardTapped)))
         let pan = UIPanGestureRecognizer(
@@ -1794,31 +1812,54 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    func reloadThumbnail() {
+    private func applyThumbnail(_ image: UIImage) {
+        faceImageView.image = image
+        faceImageView.isHidden = false
+        iconView.isHidden = true
+        nameLabel.isHidden = true
+        snapshot?.removeFromSuperview()
+        snapshot = nil
+        thumbLoaded = true
+    }
+
+    /// Load when near the focus card; far cards stay on
+    /// the icon placeholder to bound decoded memory.
+    func loadThumbnailIfNeeded() {
+        guard !thumbLoaded, !thumbLoading else { return }
+        if let cached = ThumbnailStore.cachedImage(
+            uuid: entry.uuid) {
+            applyThumbnail(cached)
+            return
+        }
+        thumbLoading = true
         let uuid = entry.uuid
         DispatchQueue.global(qos: .userInitiated).async {
             [weak self] in
-            guard let raw = ThumbnailStore.image(uuid: uuid)
-            else { return }
-            let image = raw.preparingForDisplay() ?? raw
+            let image = ThumbnailStore.image(uuid: uuid)
             DispatchQueue.main.async {
                 guard let self else { return }
-                self.faceImageView.image = image
-                if let cg = image.cgImage {
-/* diagnostics
-                    CardSwitcher.lastThumbPixels =
-                        "\(cg.width)x\(cg.height)"
-                        + (ThumbnailStore.captureInfo(uuid: uuid)
-                            .map { " " + $0 } ?? " noinfo")
-                    */
-                }
-                self.faceImageView.isHidden = false
-                self.iconView.isHidden = true
-                self.nameLabel.isHidden = true
-                self.snapshot?.removeFromSuperview()
-                self.snapshot = nil
+                self.thumbLoading = false
+                if let image { self.applyThumbnail(image) }
             }
         }
+    }
+
+    func unloadThumbnail() {
+        guard thumbLoaded else { return }
+        thumbLoaded = false
+        faceImageView.image = nil
+        faceImageView.isHidden = true
+        iconView.isHidden = false
+        nameLabel.isHidden = false
+    }
+
+    func reloadThumbnail() {
+        // Only refresh cards already showing a thumbnail
+        // (near focus); far cards load fresh when scrolled
+        // near, keeping decoded memory bounded.
+        guard thumbLoaded else { return }
+        thumbLoaded = false
+        loadThumbnailIfNeeded()
     }
 
     override func layoutSubviews() {

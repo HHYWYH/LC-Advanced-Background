@@ -1,3 +1,4 @@
+import ImageIO
 import ObjectiveC
 import UIKit
 
@@ -96,25 +97,72 @@ enum ThumbnailStore {
         return candidates
     }
 
-    static func image(uuid: String) -> UIImage? {
-        // New "-v2" slot first across every directory, so a
-        // stale low-res file in an earlier directory cannot
-        // shadow a fresh capture saved elsewhere; the old
-        // slot remains a fallback for apps not yet recaptured.
+    // Decoded thumbnails, keyed by path + modification
+    // time so a recapture naturally misses the cache.
+    private static let cache = NSCache<NSString, UIImage>()
+
+    private static func newestURL(uuid: String) -> URL? {
+        // New "-v2" slot first; within a slot pick the most
+        // recently modified file across candidate
+        // directories, not the first hit.
         for suffix in ["-v2", ""] {
+            var best: (url: URL, date: Date)?
             for directory in candidateDirectories(uuid: uuid) {
                 for name in [uuid.uppercased(),
                              uuid.lowercased()] {
                     let url = directory.appendingPathComponent(
                         "\(name)\(suffix).jpg")
-                    if let data = try? Data(contentsOf: url),
-                       let image = UIImage(data: data) {
-                        return image
+                    guard let date = try? url.resourceValues(
+                        forKeys: [.contentModificationDateKey]
+                    ).contentModificationDate else { continue }
+                    if best == nil || date > best!.date {
+                        best = (url, date)
                     }
                 }
             }
+            if let best { return best.url }
         }
         return nil
+    }
+
+    private static func cacheKey(_ url: URL) -> NSString? {
+        guard let date = try? url.resourceValues(
+            forKeys: [.contentModificationDateKey]
+        ).contentModificationDate else { return nil }
+        return "\(url.path)|\(date.timeIntervalSince1970)"
+            as NSString
+    }
+
+    /// Synchronous cache hit only, for card init: a hit must
+    /// not flash a placeholder frame through an async queue.
+    static func cachedImage(uuid: String) -> UIImage? {
+        guard let url = newestURL(uuid: uuid),
+              let key = cacheKey(url) else { return nil }
+        return cache.object(forKey: key)
+    }
+
+    static func image(uuid: String) -> UIImage? {
+        guard let url = newestURL(uuid: uuid),
+              let key = cacheKey(url) else { return nil }
+        if let hit = cache.object(forKey: key) { return hit }
+        // Cards render at ~0.685 scale; decode at 0.72 of
+        // screen pixel height instead of full 3x.
+        let screen = UIScreen.main
+        let maxPixel = max(screen.bounds.width,
+                           screen.bounds.height)
+            * screen.scale * 0.72
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixel,
+            kCGImageSourceShouldCacheImmediately: true]
+        guard let source = CGImageSourceCreateWithURL(
+                  url as CFURL, nil),
+              let cg = CGImageSourceCreateThumbnailAtIndex(
+                  source, 0, options as CFDictionary)
+        else { return nil }
+        let image = UIImage(cgImage: cg)
+        cache.setObject(image, forKey: key)
+        return image
     }
 
     /// Diagnostic line the guest writes beside each capture.
