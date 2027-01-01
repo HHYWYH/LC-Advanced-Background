@@ -774,11 +774,13 @@ final class FloatingOrb: NSObject {
         wheelImage.frame = CGRect(x: 0, y: 0, width: 30, height: 30)
         wheelImage.contentMode = .scaleAspectFill
         wheelImage.isUserInteractionEnabled = false
-        wheel.addSubview(wheelImage)
         let wheelGlass = Self.makeGlass(radius: 15)
         wheelGlass.frame = CGRect(x: 0, y: 0, width: 30, height: 30)
         wheelGlass.isUserInteractionEnabled = false
         wheel.addSubview(wheelGlass)
+        // Image above the glass: glass over it frosted the
+        // colours out in both switch states.
+        wheel.addSubview(wheelImage)
         let isOn = { [weak self] in
             self?.defaults.object(
                 forKey: StripKey.tintButtons) as? Bool ?? true
@@ -786,7 +788,7 @@ final class FloatingOrb: NSObject {
         let render = { [weak wheel, weak wheelImage,
                         weak wheelGlass] in
             let on = isOn()
-            wheelImage?.alpha = on ? 1 : 0.45
+            wheelImage?.alpha = on ? 1 : 0.35
             wheelGlass?.contentView.backgroundColor = .clear
             wheel?.layer.borderWidth = on ? 0 : 1
             wheel?.accessibilityTraits = on

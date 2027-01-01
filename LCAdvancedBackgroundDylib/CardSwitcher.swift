@@ -976,7 +976,10 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     }
 
     private static func computeTint(for icon: UIImage) -> UIColor {
-        let n = 12
+        // Most saturated colour in the icon, bucketed by
+        // hue. Averaging the edge washed out to grey for
+        // pale icons and fell back to label (black).
+        let n = 24
         var px = [UInt8](repeating: 0, count: n * n * 4)
         guard let cg = icon.cgImage,
               let ctx = CGContext(
@@ -987,28 +990,30 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                       .premultipliedLast.rawValue)
         else { return .label }
         ctx.draw(cg, in: CGRect(x: 0, y: 0, width: n, height: n))
-        var r = 0, g = 0, b = 0, count = 0
-        for y in 0..<n {
-            for x in 0..<n
-            where x <= 1 || y <= 1 || x >= n - 2 || y >= n - 2 {
-                let i = (y * n + x) * 4
-                guard px[i + 3] > 200 else { continue }
-                r += Int(px[i]); g += Int(px[i + 1])
-                b += Int(px[i + 2]); count += 1
-            }
+        var buckets = [(score: CGFloat, r: CGFloat,
+                        g: CGFloat, b: CGFloat, count: CGFloat)](
+            repeating: (0, 0, 0, 0, 0), count: 12)
+        for i in stride(from: 0, to: px.count, by: 4) {
+            guard px[i + 3] > 200 else { continue }
+            let r = CGFloat(px[i]) / 255
+            let g = CGFloat(px[i + 1]) / 255
+            let b = CGFloat(px[i + 2]) / 255
+            var h: CGFloat = 0, sat: CGFloat = 0
+            var v: CGFloat = 0, a: CGFloat = 0
+            UIColor(red: r, green: g, blue: b, alpha: 1)
+                .getHue(&h, saturation: &sat,
+                        brightness: &v, alpha: &a)
+            guard sat > 0.35, v > 0.25 else { continue }
+            let idx = min(11, Int(h * 12))
+            buckets[idx].score += sat * v
+            buckets[idx].r += r; buckets[idx].g += g
+            buckets[idx].b += b; buckets[idx].count += 1
         }
-        guard count > 0 else { return .label }
-        let d = CGFloat(count * 255)
-        var h: CGFloat = 0, sat: CGFloat = 0
-        var v: CGFloat = 0, a: CGFloat = 0
-        UIColor(red: CGFloat(r) / d, green: CGFloat(g) / d,
-                blue: CGFloat(b) / d, alpha: 1)
-            .getHue(&h, saturation: &sat, brightness: &v,
-                    alpha: &a)
-        guard sat > 0.15, v > 0.2 else { return .label }
-        return UIColor(red: CGFloat(r) / d,
-                       green: CGFloat(g) / d,
-                       blue: CGFloat(b) / d, alpha: 1)
+        guard let best = buckets.max(by: { $0.score < $1.score }),
+              best.count > 0 else { return .label }
+        return UIColor(red: best.r / best.count,
+                       green: best.g / best.count,
+                       blue: best.b / best.count, alpha: 1)
     }
 
     private static var styledKey: UInt8 = 0
