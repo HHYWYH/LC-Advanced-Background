@@ -28,6 +28,10 @@ final class FloatingOrb: NSObject {
     private var glass: UIVisualEffectView?
     private var button: UIButton?
     private var panel: UIWindow?
+    // All live tint controls (both settings sections +
+    // long-press wheel) sync through one state source.
+    private var tintSwitches: [WeakSwitch] = []
+    private var wheelRender: (() -> Void)?
     private var windowedUUIDs = Set<String>()
     private var lastFrontUUID: String?
     private let sideKey = "LCAdvancedBackground.stripOnRight"
@@ -805,10 +809,11 @@ final class FloatingOrb: NSObject {
                 ? [.button, .selected] : .button
         }
         render()
+        wheelRender = render
         wheel.addAction(UIAction { [weak self] _ in
             self?.defaults.set(!isOn(),
                                forKey: StripKey.tintButtons)
-            render()
+            self?.syncTintControls()
             CardSwitcher.restyleWindowBars()
         }, for: .touchUpInside)
         let wheelItem = UIStackView(arrangedSubviews: [wheel])
@@ -1065,6 +1070,24 @@ final class FloatingOrb: NSObject {
     }
 
 
+    private final class WeakSwitch {
+        weak var value: UISwitch?
+        init(_ v: UISwitch) { value = v }
+    }
+
+    private var tintOn: Bool {
+        defaults.object(forKey: StripKey.tintButtons)
+            as? Bool ?? true
+    }
+
+    private func syncTintControls() {
+        tintSwitches = tintSwitches.filter { $0.value != nil }
+        for box in tintSwitches {
+            box.value?.setOn(tintOn, animated: false)
+        }
+        wheelRender?()
+    }
+
     /// 按钮取色 switch row, shown in both entry modes
     /// (the wheel button only exists in the long-press
     /// strip panel, which gesture mode cannot reach).
@@ -1085,8 +1108,8 @@ final class FloatingOrb: NSObject {
             .defaultLow, for: .horizontal)
         row.addArrangedSubview(label)
         let toggle = UISwitch()
-        toggle.isOn = defaults.object(
-            forKey: StripKey.tintButtons) as? Bool ?? true
+        toggle.isOn = tintOn
+        tintSwitches.append(WeakSwitch(toggle))
         toggle.setContentHuggingPriority(
             .required, for: .horizontal)
         toggle.setContentCompressionResistancePriority(
@@ -1095,6 +1118,7 @@ final class FloatingOrb: NSObject {
             guard let self, let toggle else { return }
             self.defaults.set(toggle.isOn,
                               forKey: StripKey.tintButtons)
+            self.syncTintControls()
             CardSwitcher.restyleWindowBars()
         }, for: .valueChanged)
         row.addArrangedSubview(toggle)
@@ -1267,8 +1291,8 @@ final class FloatingOrb: NSObject {
                 }
             }, for: .valueChanged)
             tuneRow.addArrangedSubview(tuneSwitch)
-            gestureSection.addArrangedSubview(tuneRow)
             gestureSection.addArrangedSubview(makeTintRow())
+            gestureSection.addArrangedSubview(tuneRow)
 
         }
 
