@@ -479,14 +479,22 @@ enum CloseHook {
             -> Void = { me, vc in
             // Every manual close sets isAppTerminationRequested
             // upstream; handle those ourselves to skip CurlUp.
+            // A guest that died on its own (crash/jetsam) gets
+            // the same removal instead of upstream's dead
+            // "App terminated" placeholder, which has no close
+            // entry once the window bar is hidden; a toast
+            // makes clear the system terminated it, not us.
             guard let c = me as? UIViewController,
-                  c.value(forKey: "isAppTerminationRequested")
-                      as? Bool == true,
                   let uuid = (c.value(forKey: "dataUUID")
                       as? String)
                       ?? (c.value(forKey: "dataUUID") as? UUID)?
                           .uuidString
             else { original(me, sel, vc); return }
+            let manual = c.value(
+                forKey: "isAppTerminationRequested")
+                as? Bool == true
+            let name = RunningApps.shared.liveEntries()
+                .first { $0.uuid == uuid }?.name
             c.view.isHidden = true
             _ = manager?.perform(
                 NSSelectorFromString("removeRunningApp:"),
@@ -494,6 +502,13 @@ enum CloseHook {
             c.view.removeFromSuperview()
             ThumbnailStore.delete(uuid: uuid)
             SwitcherCardView.snapshots[uuid] = nil
+            if !manual {
+                let appName = name ?? (L10n.isChinese
+                    ? "应用" : "App")
+                FloatingOrb.shared.showToast(L10n.isChinese
+                    ? "\(appName) 已被系统终止，已自动关闭"
+                    : "\(appName) was terminated by the system and has been closed")
+            }
         }
         method_setImplementation(
             m, imp_implementationWithBlock(block))
