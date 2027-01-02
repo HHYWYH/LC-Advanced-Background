@@ -143,6 +143,36 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         if pinnedFrontUUID == uuid { pinnedFrontUUID = nil }
     }
 
+    private var captureDoneName: String?
+
+    private func observeCaptureDone(uuid: String) {
+        let name = "\(ThumbnailStore.captureDoneNotification)"
+            + ".\(uuid.uppercased())"
+        guard captureDoneName != name else { return }
+        let center = CFNotificationCenterGetDarwinNotifyCenter()
+        if let old = captureDoneName {
+            CFNotificationCenterRemoveObserver(
+                center, Unmanaged.passUnretained(self).toOpaque(),
+                CFNotificationName(old as CFString), nil)
+        }
+        captureDoneName = name
+        CFNotificationCenterAddObserver(
+            center, Unmanaged.passUnretained(self).toOpaque(),
+            { _, observer, _, _, _ in
+                guard let observer else { return }
+                let switcher = Unmanaged<CardSwitcher>
+                    .fromOpaque(observer).takeUnretainedValue()
+                DispatchQueue.main.async {
+                    guard switcher.isOpen else { return }
+                    switcher.cards.forEach {
+                        $0.reloadThumbnail()
+                    }
+                }
+            },
+            name as CFString, nil,
+            .deliverImmediately)
+    }
+
     func show(manager: NSObject) {
         guard window == nil else { return }
         guard let scene = UIApplication.shared.connectedScenes
@@ -188,6 +218,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             // aspect and would spoil the card; keep the last
             // full-screen thumbnail instead.
             ThumbnailStore.requestCapture(uuid: front.uuid)
+            observeCaptureDone(uuid: front.uuid)
         }
         buildUI(in: viewController.view)
         rebuildCards()
@@ -1525,7 +1556,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         }
         UIView.animate(
             withDuration: 0.45, delay: 0,
-            usingSpringWithDamping: 0.86,
+            usingSpringWithDamping: 0.95,
             initialSpringVelocity: 0,
             options: [.allowUserInteraction,
                       .beginFromCurrentState]) {

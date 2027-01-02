@@ -69,6 +69,8 @@ enum ThumbnailStore {
 
     static let captureNotification =
         "com.john.lcadvancedbackground.captureNow"
+    static let captureDoneNotification =
+        "com.john.lcadvancedbackground.captureDone"
 
     /// Ask one specific guest to snapshot itself right now.
     /// The notification name carries the target UUID, so only
@@ -241,6 +243,38 @@ enum ThumbnailStore {
         return roots.filter { seen.insert($0.path).inserted }
     }
 
+    /// Host launch time; thumbnails older than this whose
+    /// app is not running are stale leftovers.
+    static let launchDate = Date()
+    private static var didCleanupStale = false
+
+    static func cleanupStale(runningUUIDs: Set<String>) {
+        guard !didCleanupStale else { return }
+        didCleanupStale = true
+        let fm = FileManager.default
+        for dir in directories() {
+            guard let files = try? fm.contentsOfDirectory(
+                at: dir,
+                includingPropertiesForKeys:
+                    [.contentModificationDateKey])
+            else { continue }
+            for file in files
+            where file.pathExtension == "jpg" {
+                let name = file.deletingPathExtension()
+                    .lastPathComponent
+                    .replacingOccurrences(of: "-v2", with: "")
+                guard !runningUUIDs.contains(
+                    name.uppercased()),
+                      let date = try? file.resourceValues(
+                        forKeys: [.contentModificationDateKey]
+                      ).contentModificationDate,
+                      date < launchDate
+                else { continue }
+                try? fm.removeItem(at: file)
+            }
+        }
+    }
+
     static func delete(uuid: String) {
         var dirs = directories()
         dirs += guestContainerRoots(uuid: uuid).map {
@@ -283,6 +317,26 @@ enum ThumbnailStore {
 
     static func save(_ image: UIImage, uuid: String,
                      info: String) {
+        // Screenshot already happened on the main thread.
+        // Encode + write synchronously inside the expiring
+        // activity block: the block itself runs async and
+        // anti-suspension covers only its execution, so no
+        // extra dispatch (that would escape the cover).
+        ProcessInfo.processInfo.performExpiringActivity(
+            withReason: "LCAB thumbnail save") { _ in
+            saveSync(image, uuid: uuid, info: info)
+            CFNotificationCenterPostNotification(
+                CFNotificationCenterGetDarwinNotifyCenter(),
+                CFNotificationName(
+                    "\(captureDoneNotification).\(uuid.uppercased())"
+                        as CFString),
+                nil, nil, true)
+        }
+    }
+
+    private static func saveSync(_ image: UIImage,
+                                 uuid: String,
+                                 info: String) {
         guard let data = image.jpegData(compressionQuality: 0.9)
         else { return }
         var targets = [ThumbnailStore.directory()]
