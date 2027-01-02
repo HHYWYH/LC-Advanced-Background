@@ -1508,13 +1508,19 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                     scrollView.contentOffset.x - oldOffsetX
             }
         }
+        let t0 = CACurrentMediaTime()
         terminate(entry)
+        let t1 = CACurrentMediaTime()
         RunningApps.shared.unregister(uuid: entry.uuid)
         if RunningApps.shared.liveEntries().isEmpty {
             dismiss()
             return
         }
         rebuildCards()
+        let t2 = CACurrentMediaTime()
+        FloatingOrb.shared.showToast(String(
+            format: "term %.1fms rebuild %.1fms cards %d",
+            (t1 - t0) * 1000, (t2 - t1) * 1000, cards.count))
         guard let scrollView, !cards.isEmpty else { return }
         // Refill target: closing the focused card takes
         // the left neighbour, except when two cards remain
