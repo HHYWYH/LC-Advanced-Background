@@ -1740,7 +1740,7 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
         layer.shadowColor = UIColor.black.cgColor
         // Configured once; re-blurring a full-screen shadow
         // every frame was part of the scroll stutter.
-        layer.shadowOpacity = 0 // DIAG shadow off
+        layer.shadowOpacity = 0.35
         layer.shadowRadius = 20 / 0.685
         layer.shadowOffset = .zero
         innerView.layer.borderWidth = 0.5
@@ -1934,8 +1934,20 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
         headerNameLabel.frame = CGRect(
             x: 57 * k, y: -33 * k,
             width: max(bounds.width - 57 * k, 0), height: 25 * k)
-        layer.shadowPath = UIBezierPath(
-            roundedRect: bounds, cornerRadius: 62).cgPath
+        // Stack cards overlap heavily; only the left edge
+        // shadow is visible, so shrink the shadow path to
+        // a left strip to cut blur area. Flat restores the
+        // full-card path.
+        if CardStyle.current == .iosStack {
+            layer.shadowPath = UIBezierPath(
+                roundedRect: CGRect(
+                    x: 0, y: 0, width: 124,
+                    height: bounds.height),
+                cornerRadius: 62).cgPath
+        } else {
+            layer.shadowPath = UIBezierPath(
+                roundedRect: bounds, cornerRadius: 62).cgPath
+        }
     }
 
     /// Per-frame update: compositor-only properties.
