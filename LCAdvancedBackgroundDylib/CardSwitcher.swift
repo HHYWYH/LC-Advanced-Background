@@ -661,7 +661,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         guard let scrollView else { return stopSnap() }
         let dt = CGFloat(min(
             link.targetTimestamp - link.timestamp, 1.0 / 30))
-        let w: CGFloat = 2 * .pi / 0.45, z: CGFloat = 0.86
+        let w: CGFloat = 2 * .pi / 0.45, z: CGFloat = 0.95
         snapV += (-w * w * (snapX - snapTo) - 2 * z * w * snapV) * dt
         snapX += snapV * dt
         if abs(snapX - snapTo) < 0.3, abs(snapV) < 5 {
