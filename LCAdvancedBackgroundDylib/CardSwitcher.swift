@@ -128,6 +128,9 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     private var dragSamples: [Double] = []
     private var snapLast: CFTimeInterval = 0
     private var snapSamples: [Double] = []
+    private var dragLink: CADisplayLink?
+    private var dragLinkLast: CFTimeInterval = 0
+    private var dragLinkSamples: [Double] = []
     private var snapX: CGFloat = 0
     private var snapV: CGFloat = 0
     private var snapTo: CGFloat = 0
@@ -695,7 +698,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                     avg, samples.max() ?? 0, samples.count)
             }
             FloatingOrb.shared.showToast(
-                "drag \(stat(dragSamples)) snap \(stat(snapSamples))")
+                "frame \(stat(dragLinkSamples)) snap \(stat(snapSamples))")
         }
         scrollView.contentOffset.x = snapX
     }
@@ -705,6 +708,30 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         dragLast = 0
         dragSamples = []
         snapSamples = []
+        dragLinkSamples = []
+        dragLinkLast = 0
+        dragLink?.invalidate()
+        let link = CADisplayLink(
+            target: self, selector: #selector(stepDragLink(_:)))
+        link.preferredFrameRateRange = CAFrameRateRange(
+            minimum: 60, maximum: 120, preferred: 120)
+        link.add(to: .main, forMode: .common)
+        dragLink = link
+    }
+
+    @objc private func stepDragLink(_ link: CADisplayLink) {
+        if dragLinkLast > 0 {
+            dragLinkSamples.append(
+                (link.timestamp - dragLinkLast) * 1000)
+        }
+        dragLinkLast = link.timestamp
+    }
+
+    func scrollViewDidEndDragging(
+        _ scrollView: UIScrollView,
+        willDecelerate decelerate: Bool) {
+        dragLink?.invalidate()
+        dragLink = nil
     }
 
     func gestureRecognizer(
