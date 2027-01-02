@@ -18,6 +18,8 @@ required = [
     "LCAdvancedBackgroundDylib/Bootstrap.m",
     "LCAdvancedBackgroundDylib/AdvancedBackground.swift",
     "LCAdvancedBackgroundDylib/CardSwitcher.swift",
+    "LCAdvancedBackgroundDylib/SwitcherCardView.swift",
+    "LCAdvancedBackgroundDylib/MaximizedObserver.swift",
     "LCAdvancedBackgroundDylib/FloatingOrb.swift",
     "LCAdvancedBackgroundDylib/GestureParams.swift",
     "LCAdvancedBackgroundDylib/Thumbnails.swift",
@@ -47,6 +49,8 @@ for needle in ["LCEdgeDockStart", "LP_HOME_PATH", "LC_HOME_PATH"]:
 # an extra closing brace once slipped through to CI undetected.
 for rel in ["LCAdvancedBackgroundDylib/AdvancedBackground.swift",
             "LCAdvancedBackgroundDylib/CardSwitcher.swift",
+            "LCAdvancedBackgroundDylib/SwitcherCardView.swift",
+            "LCAdvancedBackgroundDylib/MaximizedObserver.swift",
     "LCAdvancedBackgroundDylib/FloatingOrb.swift",
     "LCAdvancedBackgroundDylib/GestureParams.swift",
             "LCAdvancedBackgroundDylib/Thumbnails.swift"]:
