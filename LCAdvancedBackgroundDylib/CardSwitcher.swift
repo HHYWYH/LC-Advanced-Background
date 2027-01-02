@@ -1490,9 +1490,14 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             // a step up keeps it above its own layer and
             // below the next one.
             leaving.layer.zPosition += 0.5
+            let remaining = leaving.bounds.height
+                + leaving.transform.ty
+            let speed = max(abs(leaving.leavingVelocity), 1200)
+            let duration = min(0.3, max(0.14,
+                Double(remaining / speed)))
             UIView.animate(
-                withDuration: 0.22, delay: 0,
-                options: .curveEaseIn,
+                withDuration: duration, delay: 0,
+                options: .curveEaseOut,
                 animations: { leaving.animateUpAndOut() },
                 completion: { _ in leaving.removeFromSuperview() })
         }
@@ -1955,6 +1960,11 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
     }
 
     private var panBaseTransform: CGAffineTransform = .identity
+    /// Release velocity of the swipe-up close, so the
+    /// fly-out continues at finger speed instead of
+    /// restarting from rest (easeIn from 0 read as a
+    /// stutter right at release).
+    var leavingVelocity: CGFloat = 0
     private var panBaseAlpha: CGFloat = 1
 
     @objc private func cardPanned(_ gesture: UIPanGestureRecognizer) {
@@ -1994,6 +2004,7 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
             let closeVelocity: CGFloat = -800
             if translation.y < closeDistance
                 || velocity < closeVelocity {
+                leavingVelocity = velocity
                 animateOutAndClose()
             } else {
                 // Spring back carrying the release velocity
