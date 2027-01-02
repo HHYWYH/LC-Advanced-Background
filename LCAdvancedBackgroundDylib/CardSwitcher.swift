@@ -566,7 +566,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                 / max(pageStride, 1)
             for (index, card) in cards.enumerated() {
                 let p = CGFloat(index) - offset
-                card.isHidden = p < -3 || p > 2
+                card.isHidden = p < -2.2 || p > 2
                 if p >= -4 && p <= 3 {
                     card.loadThumbnailIfNeeded()
                 } else {
@@ -1740,7 +1740,7 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
         layer.shadowColor = UIColor.black.cgColor
         // Configured once; re-blurring a full-screen shadow
         // every frame was part of the scroll stutter.
-        layer.shadowOpacity = 0.35
+        layer.shadowOpacity = 0 // DIAG shadow off
         layer.shadowRadius = 20 / 0.685
         layer.shadowOffset = .zero
         innerView.layer.borderWidth = 0.5
