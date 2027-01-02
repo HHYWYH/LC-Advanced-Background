@@ -554,7 +554,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
             for (index, card) in cards.enumerated() {
                 let p = CGFloat(index) - offset
                 card.isHidden = p < -3 || p > 2
-                if p >= -3 && p <= 2 {
+                if p >= -4 && p <= 3 {
                     card.loadThumbnailIfNeeded()
                 } else {
                     card.unloadThumbnail()
@@ -598,7 +598,7 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         for (index, card) in cards.enumerated() {
             let p = CGFloat(index) - offset
             card.isHidden = abs(p) > 3
-            if abs(p) <= 3 {
+            if abs(p) <= 4 {
                 card.loadThumbnailIfNeeded()
             } else {
                 card.unloadThumbnail()
@@ -1694,6 +1694,8 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
     private var snapshot: UIView?
     private var thumbLoaded = false
     private var thumbLoading = false
+    private var thumbMissing = false
+    private var generation = 0
     private let gradientLayer = CAGradientLayer()
 
     init(entry: RunningAppEntry) {
@@ -1825,7 +1827,8 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
     /// Load when near the focus card; far cards stay on
     /// the icon placeholder to bound decoded memory.
     func loadThumbnailIfNeeded() {
-        guard !thumbLoaded, !thumbLoading else { return }
+        guard !thumbLoaded, !thumbLoading, !thumbMissing
+        else { return }
         if let cached = ThumbnailStore.cachedImage(
             uuid: entry.uuid) {
             applyThumbnail(cached)
@@ -1833,18 +1836,28 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
         }
         thumbLoading = true
         let uuid = entry.uuid
+        let gen = generation
         DispatchQueue.global(qos: .userInitiated).async {
             [weak self] in
             let image = ThumbnailStore.image(uuid: uuid)
             DispatchQueue.main.async {
-                guard let self else { return }
+                guard let self, gen == self.generation
+                else { return }
                 self.thumbLoading = false
-                if let image { self.applyThumbnail(image) }
+                if let image {
+                    self.applyThumbnail(image)
+                } else {
+                    // No thumbnail on disk: do not retry
+                    // every scroll frame.
+                    self.thumbMissing = true
+                }
             }
         }
     }
 
     func unloadThumbnail() {
+        generation += 1
+        thumbLoading = false
         guard thumbLoaded else { return }
         thumbLoaded = false
         faceImageView.image = nil
@@ -1854,12 +1867,11 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
     }
 
     func reloadThumbnail() {
-        // Only refresh cards already showing a thumbnail
-        // (near focus); far cards load fresh when scrolled
-        // near, keeping decoded memory bounded.
-        guard thumbLoaded else { return }
+        generation += 1
+        thumbLoading = false
+        thumbMissing = false
         thumbLoaded = false
-        loadThumbnailIfNeeded()
+        if !isHidden { loadThumbnailIfNeeded() }
     }
 
     override func layoutSubviews() {

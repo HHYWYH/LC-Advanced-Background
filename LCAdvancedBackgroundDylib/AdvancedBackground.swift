@@ -222,16 +222,20 @@ final class RunningApps {
     /// Entries whose window view is still alive, most recent first.
     func liveEntries() -> [RunningAppEntry] {
         entries.removeAll { $0.view == nil }
-        pruneUninstalled()
         return entries.reversed()
     }
 
     /// Uninstalling a running app deletes its bundle and
     /// container but LC keeps the guest switchable until
-    /// restart. Detect that (both gone) and close it.
-    /// Throttled: liveEntries runs on refresh ticks.
-    private func pruneUninstalled() {
-        guard !entries.isEmpty,
+    /// restart. Detect that (both gone, twice in a row to
+    /// avoid false kills from localized names or external
+    /// bundle locations) and close via closeWindow so the
+    /// guest process actually terminates. Called from
+    /// FloatingOrb.refresh, never while the switcher is
+    /// open (entries must not vanish under the cards).
+    private var suspects = Set<String>()
+    func pruneUninstalled() {
+        guard !entries.isEmpty, !CardSwitcher.shared.isOpen,
               Date().timeIntervalSince(lastInstallCheck) > 2
         else { return }
         lastInstallCheck = Date()
@@ -239,14 +243,25 @@ final class RunningApps {
             !ThumbnailStore.isInstalled(name: $0.name,
                                         uuid: $0.uuid)
         }
-        for entry in gone {
+        let confirmed = gone.filter {
+            suspects.contains($0.uuid)
+        }
+        suspects = Set(gone.map(\.uuid))
+        for entry in confirmed {
             NSLog("[LCAB] %@ uninstalled while running, closing",
                   entry.name)
-            entry.view?.isHidden = true
-            _ = CloseHook.manager?.perform(
-                NSSelectorFromString("removeRunningApp:"),
-                with: entry.uuid)
-            entry.view?.removeFromSuperview()
+            let close = NSSelectorFromString("closeWindow")
+            if let c = CardSwitcher.controller(of: entry.view),
+               c.responds(to: close) {
+                entry.view?.isHidden = true
+                _ = c.perform(close)
+            } else {
+                entry.view?.isHidden = true
+                _ = CloseHook.manager?.perform(
+                    NSSelectorFromString("removeRunningApp:"),
+                    with: entry.uuid)
+                entry.view?.removeFromSuperview()
+            }
             ThumbnailStore.delete(uuid: entry.uuid)
             unregister(uuid: entry.uuid)
         }
@@ -464,8 +479,8 @@ final class EdgeDockHook: NSObject {
             if view.responds(to: delegateSelector),
                let controller = view.perform(delegateSelector)?
                    .takeUnretainedValue() as? NSObject,
-               let navigationBar = controller.value(
-                   forKey: "navigationBar") as? UIView {
+               let navigationBar = controller.safeValue(
+                   "navigationBar") as? UIView {
                 navigationBar.isHidden = true
             }
         }

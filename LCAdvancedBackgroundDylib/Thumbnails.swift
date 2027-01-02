@@ -99,7 +99,11 @@ enum ThumbnailStore {
 
     // Decoded thumbnails, keyed by path + modification
     // time so a recapture naturally misses the cache.
-    private static let cache = NSCache<NSString, UIImage>()
+    private static let cache: NSCache<NSString, UIImage> = {
+        let c = NSCache<NSString, UIImage>()
+        c.totalCostLimit = 64 << 20
+        return c
+    }()
 
     private static func newestURL(uuid: String) -> URL? {
         // New "-v2" slot first; within a slot pick the most
@@ -161,7 +165,8 @@ enum ThumbnailStore {
                   source, 0, options as CFDictionary)
         else { return nil }
         let image = UIImage(cgImage: cg)
-        cache.setObject(image, forKey: key)
+        cache.setObject(image, forKey: key,
+                        cost: cg.bytesPerRow * cg.height)
         return image
     }
 

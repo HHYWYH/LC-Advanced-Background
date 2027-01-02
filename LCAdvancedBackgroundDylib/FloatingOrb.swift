@@ -125,6 +125,7 @@ final class FloatingOrb: NSObject {
             // the same app coming back.
             lastFrontUUID = nil
         }
+        RunningApps.shared.pruneUninstalled()
         let live = RunningApps.shared.liveEntries()
         // A window maximized from its own bar button goes to
         // the very front (unlike card switching, which keeps
