@@ -404,9 +404,10 @@ final class FloatingOrb: NSObject {
                 deadline: .now() + 1.4, execute: work)
             return
         }
-        guard let scene = window?.windowScene else {
-            return
-        }
+        guard let scene = window?.windowScene
+            ?? UIApplication.shared.connectedScenes
+                .compactMap({ $0 as? UIWindowScene }).first
+        else { return }
         toastWindow?.isHidden = true
         let w = UIWindow(windowScene: scene)
         w.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.alert.rawValue + 10)
