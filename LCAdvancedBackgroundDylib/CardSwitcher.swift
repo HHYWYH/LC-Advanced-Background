@@ -1508,19 +1508,44 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
                     scrollView.contentOffset.x - oldOffsetX
             }
         }
-        let t0 = CACurrentMediaTime()
-        terminate(entry)
-        let t1 = CACurrentMediaTime()
+        // Hide + unregister now; the expensive closeWindow
+        // runs after the fly-out so it cannot delay the
+        // animation commit. Each close schedules its own
+        // task (strong self), so quick double-closes and
+        // dismissing the switcher cannot drop it.
+        entry.view?.isHidden = true
         RunningApps.shared.unregister(uuid: entry.uuid)
+        DispatchQueue.main.asyncAfter(
+            deadline: .now() + 0.35) { [self] in
+            terminate(entry)
+        }
         if RunningApps.shared.liveEntries().isEmpty {
             dismiss()
             return
         }
-        rebuildCards()
-        let t2 = CACurrentMediaTime()
+        // Reuse surviving cards instead of rebuilding all:
+        // rebuild measured 13-29ms and delayed the fly-out
+        // commit. Fall back if another app exited meanwhile.
+        let t0 = CACurrentMediaTime()
+        entries.removeAll { $0.uuid == entry.uuid }
+        let live = Set(RunningApps.shared.liveEntries()
+            .map(\.uuid))
+        if live == Set(entries.map(\.uuid)),
+           let b = rootViewController?.view.bounds {
+            layout(bounds: b)
+            if let s = scrollView {
+                let maxX = max(
+                    s.contentSize.width - s.bounds.width, 0)
+                s.contentOffset.x = min(
+                    max(s.contentOffset.x, 0), maxX)
+            }
+        } else {
+            rebuildCards()
+        }
+        let t1 = CACurrentMediaTime()
         FloatingOrb.shared.showToast(String(
-            format: "term %.1fms rebuild %.1fms cards %d",
-            (t1 - t0) * 1000, (t2 - t1) * 1000, cards.count))
+            format: "layout %.1fms cards %d",
+            (t1 - t0) * 1000, cards.count))
         guard let scrollView, !cards.isEmpty else { return }
         // Refill target: closing the focused card takes
         // the left neighbour, except when two cards remain
