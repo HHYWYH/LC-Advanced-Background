@@ -268,7 +268,7 @@ enum ThumbnailStore {
                       let date = try? file.resourceValues(
                         forKeys: [.contentModificationDateKey]
                       ).contentModificationDate,
-                      date < launchDate
+                      date < launchDate.addingTimeInterval(-86400)
                 else { continue }
                 try? fm.removeItem(at: file)
             }
@@ -323,7 +323,8 @@ enum ThumbnailStore {
         // anti-suspension covers only its execution, so no
         // extra dispatch (that would escape the cover).
         ProcessInfo.processInfo.performExpiringActivity(
-            withReason: "LCAB thumbnail save") { _ in
+            withReason: "LCAB thumbnail save") { expired in
+            guard !expired else { return }
             saveSync(image, uuid: uuid, info: info)
             CFNotificationCenterPostNotification(
                 CFNotificationCenterGetDarwinNotifyCenter(),

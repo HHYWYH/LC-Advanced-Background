@@ -1,5 +1,6 @@
 import UIKit
 
+/// Watches decorated controllers' isMaximized so a window
 /// bar appears the moment an app shrinks to a window.
 final class MaximizedObserver: NSObject {
     static let shared = MaximizedObserver()

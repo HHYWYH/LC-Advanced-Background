@@ -206,7 +206,7 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
     func unloadThumbnail() {
         generation += 1
         thumbLoading = false
-        guard thumbLoaded else { return }
+        guard faceImageView.image != nil else { return }
         thumbLoaded = false
         faceImageView.image = nil
         faceImageView.isHidden = true
