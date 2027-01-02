@@ -122,15 +122,6 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     }
 
     private var snapLink: CADisplayLink?
-    // Frame-interval diagnostics (drag vs snap), shown as
-    // a toast when the snap settles.
-    private var dragLast: CFTimeInterval = 0
-    private var dragSamples: [Double] = []
-    private var snapLast: CFTimeInterval = 0
-    private var snapSamples: [Double] = []
-    private var dragLink: CADisplayLink?
-    private var dragLinkLast: CFTimeInterval = 0
-    private var dragLinkSamples: [Double] = []
     private var snapX: CGFloat = 0
     private var snapV: CGFloat = 0
     private var snapTo: CGFloat = 0
@@ -543,13 +534,6 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
     // MARK: - Scroll effects (iOS switcher feel)
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        if scrollView.isDragging {
-            let now = CACurrentMediaTime()
-            if dragLast > 0 {
-                dragSamples.append((now - dragLast) * 1000)
-            }
-            dragLast = now
-        }
         updateScrollEffects()
     }
 
@@ -675,11 +659,6 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
 
     @objc private func stepSnap(_ link: CADisplayLink) {
         guard let scrollView else { return stopSnap() }
-        if snapLast > 0 {
-            snapSamples.append(
-                (link.timestamp - snapLast) * 1000)
-        }
-        snapLast = link.timestamp
         let dt = CGFloat(min(
             link.targetTimestamp - link.timestamp, 1.0 / 30))
         let w: CGFloat = 2 * .pi / 0.45, z: CGFloat = 0.86
@@ -688,50 +667,12 @@ final class CardSwitcher: NSObject, UIScrollViewDelegate,
         if abs(snapX - snapTo) < 0.3, abs(snapV) < 5 {
             snapX = snapTo
             stopSnap()
-            snapLast = 0
-            func stat(_ samples: [Double]) -> String {
-                guard !samples.isEmpty else { return "-" }
-                let avg = samples.reduce(0, +)
-                    / Double(samples.count)
-                return String(
-                    format: "%.1f/%.1fms n=%d",
-                    avg, samples.max() ?? 0, samples.count)
-            }
-            FloatingOrb.shared.showToast(
-                "frame \(stat(dragLinkSamples)) snap \(stat(snapSamples))")
         }
         scrollView.contentOffset.x = snapX
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         stopSnap()
-        dragLast = 0
-        dragSamples = []
-        snapSamples = []
-        dragLinkSamples = []
-        dragLinkLast = 0
-        dragLink?.invalidate()
-        let link = CADisplayLink(
-            target: self, selector: #selector(stepDragLink(_:)))
-        link.preferredFrameRateRange = CAFrameRateRange(
-            minimum: 60, maximum: 120, preferred: 120)
-        link.add(to: .main, forMode: .common)
-        dragLink = link
-    }
-
-    @objc private func stepDragLink(_ link: CADisplayLink) {
-        if dragLinkLast > 0 {
-            dragLinkSamples.append(
-                (link.timestamp - dragLinkLast) * 1000)
-        }
-        dragLinkLast = link.timestamp
-    }
-
-    func scrollViewDidEndDragging(
-        _ scrollView: UIScrollView,
-        willDecelerate decelerate: Bool) {
-        dragLink?.invalidate()
-        dragLink = nil
     }
 
     func gestureRecognizer(
@@ -1961,20 +1902,8 @@ final class SwitcherCardView: UIView, UIGestureRecognizerDelegate {
         headerNameLabel.frame = CGRect(
             x: 57 * k, y: -33 * k,
             width: max(bounds.width - 57 * k, 0), height: 25 * k)
-        // Stack cards overlap heavily; only the left edge
-        // shadow is visible, so shrink the shadow path to
-        // a left strip to cut blur area. Flat restores the
-        // full-card path.
-        if CardStyle.current == .iosStack {
-            layer.shadowPath = UIBezierPath(
-                roundedRect: CGRect(
-                    x: 0, y: 0, width: 124,
-                    height: bounds.height),
-                cornerRadius: 62).cgPath
-        } else {
-            layer.shadowPath = UIBezierPath(
-                roundedRect: bounds, cornerRadius: 62).cgPath
-        }
+        layer.shadowPath = UIBezierPath(
+            roundedRect: bounds, cornerRadius: 62).cgPath
     }
 
     /// Per-frame update: compositor-only properties.
